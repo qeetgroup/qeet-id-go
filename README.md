@@ -102,6 +102,7 @@ client, err := qeetid.NewClient(
 |:--|:--|:--|
 | `WithAPIKey(key)` | — | Sends `Authorization: ApiKey <key>` |
 | `WithClientCredentials(id, secret, scopes...)` | — | Fetches, caches and renews service principal or AI agent tokens |
+| `WithWorkloadIdentity(trustSourceID, identity, scopes...)` | — | Swaps the workload's own token (GitHub Actions, GitLab CI, Kubernetes, AWS, Google Cloud, Azure) for a service principal's, caches and renews it |
 | `WithTokenSource(ts)` | — | Sends `Authorization: Bearer <token>` from your own source |
 | `WithBaseURL(url)` | `https://api.id.qeet.in` | https only; http is allowed for a loopback host such as a local development server |
 | `WithHTTPClient(c)` | a new `http.Client` | Your own transport, proxy or TLS settings |
@@ -122,6 +123,7 @@ without sending the request.
 |:--|:--|:--|
 | 🗝️ **API key** | A backend calls the management API | `WithAPIKey` |
 | 🤖 **Service principal or AI agent** | You want short-lived tokens instead of a long-lived key | `WithClientCredentials` |
+| ☁️ **Workload identity** | A CI job, pod or cloud workload should hold no secret at all | `WithWorkloadIdentity` |
 | 🎫 **Token source** | You already hold a token, such as a person's | `WithTokenSource` |
 
 ```go
@@ -133,6 +135,50 @@ client, err := qeetid.NewClient(qeetid.WithClientCredentials(
 
 An AI agent authenticates the same way, with its ID as the client ID and its secret as the client secret: both come
 from the one token endpoint, `POST /v1/oauth/token`, with `grant_type=client_credentials`.
+
+### Workload identity federation
+
+A workload swaps its own token for a service principal's: the organization trusts the platform's issuer (a workload
+trust source) and a rule maps the workload's claims to the principal. No secret is stored anywhere. The client asks
+the identity source for a fresh token at each exchange (a trust source may take each token once) and caches the
+access token until shortly before it expires.
+
+```go
+// GitHub Actions (the job needs permissions: id-token: write).
+client, err := qeetid.NewClient(qeetid.WithWorkloadIdentity(trustSourceID,
+	qeetid.GitHubActionsIdentityToken("https://id.qeet.in")))
+
+// GitLab CI: id_tokens: { QEET_ID_TOKEN: { aud: https://id.qeet.in } }
+qeetid.WithWorkloadIdentity(trustSourceID, qeetid.IdentityTokenEnv("QEET_ID_TOKEN"))
+
+// Kubernetes: a projected service account token, read again at every exchange.
+qeetid.WithWorkloadIdentity(trustSourceID, qeetid.IdentityTokenFile("/var/run/secrets/qeet-id/token"))
+
+// Google Cloud (Compute Engine, GKE, Cloud Run): the metadata server's identity token.
+qeetid.WithWorkloadIdentity(trustSourceID, qeetid.GoogleIdentityToken("https://id.qeet.in"))
+
+// Azure managed identity: an Entra token for the audience app registration ("" = system-assigned).
+qeetid.WithWorkloadIdentity(trustSourceID, qeetid.AzureManagedIdentityToken("api://"+appID, ""))
+
+// AWS (IAM outbound identity federation): your own function calling sts:GetWebIdentityToken.
+qeetid.WithWorkloadIdentity(trustSourceID, qeetid.IdentityTokenFunc(func(ctx context.Context) (string, error) {
+	out, err := stsClient.GetWebIdentityToken(ctx, &sts.GetWebIdentityTokenInput{ /* Audience, SigningAlgorithm: "ES384" */ })
+	if err != nil {
+		return "", err
+	}
+	return *out.WebIdentityToken, nil
+}))
+
+// Everything from the environment: QEET_ID_TRUST_SOURCE_ID, and QEET_ID_IDENTITY_TOKEN_FILE or QEET_ID_IDENTITY_TOKEN.
+qeetid.WithWorkloadIdentity("", nil)
+```
+
+Arguments win over the environment. `NewWorkloadTokenSource` gives the access token itself, and
+`client.OAuth.ExchangeWorkloadToken` runs one exchange. A refusal is an `*OAuthError`: `invalid_target` for an unknown
+or disabled trust source, `invalid_request` for a token it doesn't accept (the same answer whatever failed; the
+organization's audit log records why, and `client.WorkloadIdentity.TestTrustSource` explains a token),
+`invalid_scope`, or `unauthorized_client` for a disabled service principal. `client.WorkloadIdentity` manages trust
+sources and their rules.
 
 A [`golang.org/x/oauth2`](https://pkg.go.dev/golang.org/x/oauth2) token source fits in a few lines, so the SDK does not
 depend on that module — `clientcredentials.Config` works against Qeet ID unchanged with `TokenURL` set to
@@ -155,7 +201,7 @@ qeetid.WithTokenSource(qeetid.TokenSourceFunc(func(context.Context) (string, err
 | 👥 **Organizations and people** | `Organizations` · `Users` · `Groups` · `Invitations` · `Domains` · `Branding` |
 | 🛡️ **Access control** | `Roles` · `Permissions` · `ABACPolicies` · `Relationships` · `AuthZEN` |
 | 🔏 **Sign-in and security** | `AuthPolicy` · `SecurityPolicy` · `IPRules` · `Threats` |
-| 🌐 **Applications and federation** | `OAuth` · `OIDCClients` · `OAuthResources` · `OAuthGrants` · `DeviceAuthorizations` · `SigningKeys` · `ServicePrincipals` · `SocialProviders` · `SAMLConnections` · `SAMLServiceProviders` · `OIDCConnections` · `LDAP` · `Directory` · `SCIM` · `AdminPortalLinks` |
+| 🌐 **Applications and federation** | `OAuth` · `OIDCClients` · `OAuthResources` · `OAuthGrants` · `DeviceAuthorizations` · `SigningKeys` · `ServicePrincipals` · `WorkloadIdentity` · `SocialProviders` · `SAMLConnections` · `SAMLServiceProviders` · `OIDCConnections` · `LDAP` · `Directory` · `SCIM` · `AdminPortalLinks` |
 | 🛠️ **Developer** | `APIKeys` · `Agents` · `Credentials` · `AuthHooks` · `Webhooks` · `Secrets` · `TokenVault` |
 | 📊 **Operations** | `Audit` · `Analytics` · `Compliance` · `Retention` · `GDPR` · `LogSinks` · `RateLimits` · `EmailTemplates` · `EmailDelivery` · `Billing` · `Entitlements` |
 

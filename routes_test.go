@@ -40,6 +40,22 @@ var handRouteCases = []routeCase{
 		return err
 	}},
 	{name: "Agents.Token", method: "POST", path: "/v1/oauth/token", public: true, basic: true, call: agentToken},
+	{name: "OAuth.RegisterClient", method: "POST", path: "/v1/oauth/register", public: true, call: func(ctx context.Context, c *Client) error {
+		_, err := c.OAuth.RegisterClient(ctx, ClientRegistrationParams{RedirectURIs: []string{"http://127.0.0.1/callback"}})
+		return err
+	}},
+	{name: "OIDCClients.Approve", method: "POST", path: "/v1/organizations/org-1/oidc/clients/app-1/approve", call: func(ctx context.Context, c *Client) error {
+		_, err := c.OIDCClients.Approve(ctx, "org-1", "app-1")
+		return err
+	}},
+	{name: "OIDCClients.SelfRegistrationPolicy", method: "GET", path: "/v1/organizations/org-1/oidc/dynamic-registration", call: func(ctx context.Context, c *Client) error {
+		_, err := c.OIDCClients.SelfRegistrationPolicy(ctx, "org-1")
+		return err
+	}},
+	{name: "OIDCClients.SetSelfRegistrationPolicy", method: "PUT", path: "/v1/organizations/org-1/oidc/dynamic-registration", call: func(ctx context.Context, c *Client) error {
+		_, err := c.OIDCClients.SetSelfRegistrationPolicy(ctx, "org-1", SetSelfRegistrationPolicyParams{Enabled: true, ApprovalMode: ApprovalRequired})
+		return err
+	}},
 	{name: "LDAP.Authenticate", method: "POST", path: "/ldap/conn-1/authenticate", public: true, call: func(ctx context.Context, c *Client) error {
 		_, err := c.LDAP.Authenticate(ctx, "conn-1", LDAPAuthenticateParams{Username: "u", Password: "p"})
 		return err

@@ -525,6 +525,53 @@ type ProviderMetadata struct {
 	BackchannelTokenDeliveryModesSupported    []string `json:"backchannel_token_delivery_modes_supported,omitempty"`
 	ActorTypesSupported                       []string `json:"actor_types_supported,omitempty"`
 	ResourceIndicatorsSupported               bool     `json:"resource_indicators_supported,omitempty"`
+	// RegistrationEndpoint is the RFC 7591 registration endpoint (see RegisterClient).
+	RegistrationEndpoint string `json:"registration_endpoint,omitempty"`
+	// ClientIDMetadataDocumentSupported says a client_id may be the https URL of a client ID metadata document.
+	ClientIDMetadataDocumentSupported bool `json:"client_id_metadata_document_supported,omitempty"`
+}
+
+// RegisterClient registers a public client by RFC 7591 dynamic client registration, as an MCP client
+// does: the authorization code with PKCE, and refresh tokens when asked. It joins an organization on
+// the first sign-in that names one of its resources. A refusal is an *OAuthError with Code
+// OAuthInvalidRedirectURI or OAuthInvalidClientMetadata. There is no registration access token.
+//
+// The endpoint is public: the client sends no credentials with this request.
+//
+// API: POST /v1/oauth/register
+func (s *OAuthService) RegisterClient(ctx context.Context, params ClientRegistrationParams, opts ...RequestOption) (*ClientRegistration, error) {
+	return call[ClientRegistration](ctx, s.c, &request{method: http.MethodPost, path: "/v1/oauth/register", body: params, public: true}, opts)
+}
+
+// ClientRegistrationParams is RFC 7591 client metadata. Only public clients register:
+// TokenEndpointAuthMethod is "none" or left out.
+type ClientRegistrationParams struct {
+	// https, or http on 127.0.0.1, [::1] or localhost for a native app; at most 10.
+	RedirectURIs            []string `json:"redirect_uris"`
+	ClientName              string   `json:"client_name,omitempty"`
+	GrantTypes              []string `json:"grant_types,omitempty"`
+	ResponseTypes           []string `json:"response_types,omitempty"`
+	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method,omitempty"`
+	// Space-separated; only the server's scopes are kept.
+	Scope           string `json:"scope,omitempty"`
+	SoftwareID      string `json:"software_id,omitempty"`
+	SoftwareVersion string `json:"software_version,omitempty"`
+}
+
+// ClientRegistration is the RFC 7591 registration a client gets back.
+type ClientRegistration struct {
+	// ClientID starts with "qdc_".
+	ClientID string `json:"client_id"`
+	// ClientIDIssuedAt is in seconds since the epoch.
+	ClientIDIssuedAt        int64    `json:"client_id_issued_at"`
+	ClientName              string   `json:"client_name,omitempty"`
+	RedirectURIs            []string `json:"redirect_uris"`
+	GrantTypes              []string `json:"grant_types"`
+	ResponseTypes           []string `json:"response_types"`
+	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method"`
+	Scope                   string   `json:"scope,omitempty"`
+	SoftwareID              string   `json:"software_id,omitempty"`
+	SoftwareVersion         string   `json:"software_version,omitempty"`
 }
 
 // Discover fetches Qeet ID's OpenID Connect discovery document.

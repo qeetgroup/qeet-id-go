@@ -6,6 +6,18 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **MCP servers:** `jwt.ProtectedResource` serves RFC 9728 protected resource metadata (`MetadataHandler`,
+  `MetadataURL`) and wraps a `Verifier` in `Middleware` whose 401 and 403 challenges name it
+  (`resource_metadata`) with the scopes needed; `jwt.WWWAuthenticate` builds such a challenge.
+- **`OAuth.RegisterClient`:** RFC 7591 dynamic client registration of a public client; refusals are
+  `*OAuthError`s `OAuthInvalidRedirectURI` and `OAuthInvalidClientMetadata`. `ProviderMetadata` gains
+  `RegistrationEndpoint` and `ClientIDMetadataDocumentSupported`.
+- **Self-registered applications:** `OIDCClients.Approve`, `OIDCClients.SelfRegistrationPolicy` and
+  `OIDCClients.SetSelfRegistrationPolicy` (`ApprovalMode`); `OIDCClient` gains `Registration`, `ExternalClientID`,
+  `Verified`, `PendingApproval`, `ApprovedAt`, `ApprovedBy` and `LastUsedAt`.
+
 ## [0.2.0] — 2026-11-21
 
 Follows the Qeet ID API as it is now: organization names throughout, and

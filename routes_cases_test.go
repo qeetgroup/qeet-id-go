@@ -1209,6 +1209,14 @@ var routeCases = []routeCase{
 	{name: "EmailDelivery.DeleteSuppression", method: "DELETE", path: "/v1/organizations/organizationID-1/email/suppressions/suppressionID-1", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
 		return c.EmailDelivery.DeleteSuppression(ctx, "organizationID-1", "suppressionID-1")
 	}},
+	{name: "EmailDelivery.GetSendingDomain", method: "GET", path: "/v1/organizations/organizationID-1/email/sending-domain", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.EmailDelivery.GetSendingDomain(ctx, "organizationID-1")
+		return err
+	}},
+	{name: "EmailDelivery.VerifySendingDomain", method: "POST", path: "/v1/organizations/organizationID-1/email/sending-domain/verify", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.EmailDelivery.VerifySendingDomain(ctx, "organizationID-1")
+		return err
+	}},
 	{name: "Billing.ListPlans", method: "GET", path: "/v1/billing/plans", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error { _, err := c.Billing.ListPlans(ctx); return err }},
 	{name: "Billing.Subscription", method: "GET", path: "/v1/organizations/organizationID-1/billing/subscription", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
 		_, err := c.Billing.Subscription(ctx, "organizationID-1")

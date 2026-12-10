@@ -57,6 +57,28 @@ func (s *EmailDeliveryService) DeleteSuppression(ctx context.Context, organizati
 	}, nil, opts)
 }
 
+// GetSendingDomain returns the organization's sending domain, its DNS records and their last check.
+//
+// API: GET /v1/organizations/{organizationID}/email/sending-domain
+func (s *EmailDeliveryService) GetSendingDomain(ctx context.Context, organizationID string, opts ...RequestOption) (*EmailSendingDomain, error) {
+	return call[EmailSendingDomain](ctx, s.c, &request{
+		method:   http.MethodGet,
+		path:     "/v1/organizations/{organizationID}/email/sending-domain",
+		pathArgs: []string{organizationID},
+	}, opts)
+}
+
+// VerifySendingDomain looks every record of the sending domain up now and asks the email provider.
+//
+// API: POST /v1/organizations/{organizationID}/email/sending-domain/verify
+func (s *EmailDeliveryService) VerifySendingDomain(ctx context.Context, organizationID string, opts ...RequestOption) (*EmailSendingDomain, error) {
+	return call[EmailSendingDomain](ctx, s.c, &request{
+		method:   http.MethodPost,
+		path:     "/v1/organizations/{organizationID}/email/sending-domain/verify",
+		pathArgs: []string{organizationID},
+	}, opts)
+}
+
 // ListEmailMessagesParams holds the optional query parameters of EmailDeliveryService.ListMessages. A
 // nil *ListEmailMessagesParams sends none.
 type ListEmailMessagesParams struct {
@@ -182,4 +204,79 @@ type EmailSuppression struct {
 	Reason    EmailSuppressionReason `json:"reason,omitempty"`
 	Detail    string                 `json:"detail,omitempty"`
 	CreatedAt time.Time              `json:"created_at,omitzero"`
+}
+
+// EmailSendingDomain is the domain the organization's email is sent from once verified.
+type EmailSendingDomain struct {
+	Domain         string                       `json:"domain"`
+	LocalPart      string                       `json:"local_part"`
+	FromName       string                       `json:"from_name"`
+	FromAddress    string                       `json:"from_address"`
+	ReplyTo        string                       `json:"reply_to"`
+	Provider       EmailSendingProvider         `json:"provider"`
+	Status         EmailSendingDomainStatus     `json:"status"`
+	MailFromDomain string                       `json:"mail_from_domain,omitempty"`
+	DNSRecords     []EmailSendingDomainRecord   `json:"dns_records"`
+	Reputation     EmailSendingDomainReputation `json:"reputation"`
+	VerifiedAt     time.Time                    `json:"verified_at,omitzero"`
+	LastCheckedAt  time.Time                    `json:"last_checked_at,omitzero"`
+	LastError      string                       `json:"last_error,omitempty"`
+	// Set while a required record of a verified domain is missing; it fails at FailsAt.
+	DNSBrokenSince time.Time `json:"dns_broken_since,omitzero"`
+	FailsAt        time.Time `json:"fails_at,omitzero"`
+	CreatedAt      time.Time `json:"created_at,omitzero"`
+	UpdatedAt      time.Time `json:"updated_at,omitzero"`
+}
+
+// EmailSendingProvider is a string enumeration used by EmailSendingDomain.Provider.
+type EmailSendingProvider string
+
+// Values of EmailSendingProvider. The server may add values; handle an unknown one gracefully.
+const (
+	EmailSendingProviderSES EmailSendingProvider = "ses"
+	EmailSendingProviderDNS EmailSendingProvider = "dns"
+)
+
+// EmailSendingDomainStatus is a string enumeration used by EmailSendingDomain.Status.
+type EmailSendingDomainStatus string
+
+// Values of EmailSendingDomainStatus. Email goes from the domain only while it is verified.
+const (
+	EmailSendingDomainStatusPending  EmailSendingDomainStatus = "pending"
+	EmailSendingDomainStatusVerified EmailSendingDomainStatus = "verified"
+	EmailSendingDomainStatusFailed   EmailSendingDomainStatus = "failed"
+)
+
+// EmailSendingDomainRecord is a DNS record to publish, with what the last check found.
+type EmailSendingDomainRecord struct {
+	// ownership, dkim, mail_from, spf or dmarc; only required records decide the status.
+	Purpose  string                         `json:"purpose"`
+	Type     string                         `json:"type"`
+	Name     string                         `json:"name"`
+	Value    string                         `json:"value"`
+	Required bool                           `json:"required"`
+	Status   EmailSendingDomainRecordStatus `json:"status"`
+}
+
+// EmailSendingDomainRecordStatus is a string enumeration used by EmailSendingDomainRecord.Status.
+type EmailSendingDomainRecordStatus string
+
+// Values of EmailSendingDomainRecordStatus. The server may add values; handle an unknown one gracefully.
+const (
+	EmailSendingDomainRecordFound     EmailSendingDomainRecordStatus = "found"
+	EmailSendingDomainRecordMissing   EmailSendingDomainRecordStatus = "missing"
+	EmailSendingDomainRecordMismatch  EmailSendingDomainRecordStatus = "mismatch"
+	EmailSendingDomainRecordUnchecked EmailSendingDomainRecordStatus = "unchecked"
+)
+
+// EmailSendingDomainReputation is how the organization's email fared over the last 30 days.
+type EmailSendingDomainReputation struct {
+	WindowDays    int     `json:"window_days"`
+	Sent          int     `json:"sent"`
+	Bounced       int     `json:"bounced"`
+	Complained    int     `json:"complained"`
+	BounceRate    float64 `json:"bounce_rate"`
+	ComplaintRate float64 `json:"complaint_rate"`
+	// Above the email provider's review thresholds, with 200 emails or more.
+	Warning bool `json:"warning"`
 }

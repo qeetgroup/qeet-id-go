@@ -521,6 +521,18 @@ var routeCases = []routeCase{
 	{name: "OAuthResources.Delete", method: "DELETE", path: "/v1/organizations/organizationID-1/oidc/resources/resourceID-1", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
 		return c.OAuthResources.Delete(ctx, "organizationID-1", "resourceID-1")
 	}},
+	{name: "OAuthDelegation.GetPolicy", method: "GET", path: "/v1/organizations/organizationID-1/oidc/delegation-policy", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.OAuthDelegation.GetPolicy(ctx, "organizationID-1")
+		return err
+	}},
+	{name: "OAuthDelegation.SetPolicy", method: "PUT", path: "/v1/organizations/organizationID-1/oidc/delegation-policy", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.OAuthDelegation.SetPolicy(ctx, "organizationID-1", SetDelegationPolicyParams{MaxDepth: 2})
+		return err
+	}},
+	{name: "OAuthDelegation.Explain", method: "GET", path: "/v1/organizations/organizationID-1/oidc/delegations/tokenID-1", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.OAuthDelegation.Explain(ctx, "organizationID-1", "tokenID-1")
+		return err
+	}},
 	{name: "OAuthGrants.List", method: "GET", path: "/v1/organizations/organizationID-1/oauth/grants", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
 		_, err := c.OAuthGrants.List(ctx, "organizationID-1", nil)
 		return err

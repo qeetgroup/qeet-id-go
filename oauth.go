@@ -135,8 +135,8 @@ type TokenExchangeParams struct {
 	// SubjectTokenType is the type of SubjectToken. Empty means
 	// TokenTypeAccessToken, the only type the server accepts.
 	SubjectTokenType string
-	// ActorToken names the delegate acting for the subject, such as an AI
-	// agent. The issued token carries an "act" claim for it.
+	// ActorToken is the acting agent's, service principal's or person's own token; the result's act names it
+	// and nests the subject token's chain (RFC 8693 section 4.1).
 	ActorToken string
 	// ActorTokenType is the type of ActorToken. Empty means
 	// TokenTypeAccessToken when ActorToken is set.
@@ -333,6 +333,8 @@ type IntrospectParams struct {
 	Token string
 	// TokenTypeHint is "access_token" or "refresh_token", when known.
 	TokenTypeHint string
+	// Explain asks for Introspection.Delegation, the token's delegation chain explained hop by hop.
+	Explain bool
 }
 
 // Introspection is a token introspection response (RFC 7662). An application
@@ -369,35 +371,59 @@ type Introspection struct {
 	ActorType string
 	// AgentID is the agent an agent token belongs to.
 	AgentID string
-	// Actor is the delegate named by a token exchange's "act" claim.
+	// Actor is the current delegate in the "act" claim; Actor.Act nests the earlier ones.
 	Actor *TokenActor
+	// ExchangeDepth counts the token exchanges that produced the token.
+	ExchangeDepth int
+	// Delegation explains the chain hop by hop, when IntrospectParams.Explain was set.
+	Delegation *DelegationExplanation
 }
+
+// Chain lists the actors from the first to act for the subject to the current one; nil if none.
+func (in *Introspection) Chain() []TokenActor { return in.Actor.Chain() }
 
 // TokenActor is the acting party of a delegated token (RFC 8693 section 4.1).
 type TokenActor struct {
-	// Subject is the actor's subject.
+	// Subject is the actor's ID: an agent's, a service principal's or a person's.
 	Subject string `json:"sub"`
+	// ActorType is "agent", "service" or "user".
+	ActorType string `json:"actor_type,omitempty"`
+	// AgentID identifies the agent when the actor is one.
+	AgentID string `json:"agent_id,omitempty"`
+	// Act is the actor that acted before this one, if any.
+	Act *TokenActor `json:"act,omitempty"`
+}
+
+// Chain lists a, and the actors nested under it, from the first to act to a.
+func (a *TokenActor) Chain() []TokenActor {
+	var out []TokenActor
+	for cur := a; cur != nil && len(out) < 16; cur = cur.Act {
+		out = append([]TokenActor{{Subject: cur.Subject, ActorType: cur.ActorType, AgentID: cur.AgentID}}, out...)
+	}
+	return out
 }
 
 // UnmarshalJSON decodes an introspection response, in which aud and resource
 // may each be a string or a list and exp and iat are Unix seconds.
 func (in *Introspection) UnmarshalJSON(b []byte) error {
 	var raw struct {
-		Active         bool        `json:"active"`
-		TokenType      string      `json:"token_type"`
-		Subject        string      `json:"sub"`
-		Scope          string      `json:"scope"`
-		Issuer         string      `json:"iss"`
-		Audience       stringList  `json:"aud"`
-		ClientID       string      `json:"client_id"`
-		Resource       stringList  `json:"resource"`
-		Exp            json.Number `json:"exp"`
-		Iat            json.Number `json:"iat"`
-		OrganizationID string      `json:"organization_id"`
-		SessionID      string      `json:"sid"`
-		ActorType      string      `json:"actor_type"`
-		AgentID        string      `json:"agent_id"`
-		Actor          *TokenActor `json:"act"`
+		Active         bool                   `json:"active"`
+		TokenType      string                 `json:"token_type"`
+		Subject        string                 `json:"sub"`
+		Scope          string                 `json:"scope"`
+		Issuer         string                 `json:"iss"`
+		Audience       stringList             `json:"aud"`
+		ClientID       string                 `json:"client_id"`
+		Resource       stringList             `json:"resource"`
+		Exp            json.Number            `json:"exp"`
+		Iat            json.Number            `json:"iat"`
+		OrganizationID string                 `json:"organization_id"`
+		SessionID      string                 `json:"sid"`
+		ActorType      string                 `json:"actor_type"`
+		AgentID        string                 `json:"agent_id"`
+		Actor          *TokenActor            `json:"act"`
+		ExchangeDepth  int                    `json:"exchange_depth"`
+		Delegation     *DelegationExplanation `json:"delegation"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
@@ -407,6 +433,7 @@ func (in *Introspection) UnmarshalJSON(b []byte) error {
 		Issuer: raw.Issuer, Audience: raw.Audience, ClientID: raw.ClientID, Resource: raw.Resource,
 		ExpiresAt: unixTime(raw.Exp), IssuedAt: unixTime(raw.Iat), OrganizationID: raw.OrganizationID,
 		SessionID: raw.SessionID, ActorType: raw.ActorType, AgentID: raw.AgentID, Actor: raw.Actor,
+		ExchangeDepth: raw.ExchangeDepth, Delegation: raw.Delegation,
 	}
 	return nil
 }
@@ -426,6 +453,9 @@ func (s *OAuthService) Introspect(ctx context.Context, params IntrospectParams, 
 	}
 	form := url.Values{"token": {params.Token}}
 	setIf(form, "token_type_hint", params.TokenTypeHint)
+	if params.Explain {
+		form.Set("explain", "true")
+	}
 	req, err := oauthRequest("/oauth/introspect", params.ClientID, params.ClientSecret, form)
 	if err != nil {
 		return nil, err

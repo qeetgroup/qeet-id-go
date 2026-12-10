@@ -49,6 +49,7 @@ type Client struct {
 	OIDCClients          *OIDCClientsService
 	OAuthResources       *OAuthResourcesService
 	OAuthGrants          *OAuthGrantsService
+	OAuthDelegation      *OAuthDelegationService
 	DeviceAuthorizations *DeviceAuthorizationsService
 	SigningKeys          *SigningKeysService
 	ServicePrincipals    *ServicePrincipalsService
@@ -177,6 +178,7 @@ func NewClient(opts ...Option) (*Client, error) {
 	c.OIDCClients = &OIDCClientsService{c: c}
 	c.OAuthResources = &OAuthResourcesService{c: c}
 	c.OAuthGrants = &OAuthGrantsService{c: c}
+	c.OAuthDelegation = &OAuthDelegationService{c: c}
 	c.DeviceAuthorizations = &DeviceAuthorizationsService{c: c}
 	c.SigningKeys = &SigningKeysService{c: c}
 	c.ServicePrincipals = &ServicePrincipalsService{c: c}

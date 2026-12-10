@@ -38,7 +38,7 @@ type Claims struct {
 	ActorType string
 	// AgentID identifies the agent of an agent token.
 	AgentID string
-	// Actor is the delegate named by a token exchange's act claim.
+	// Actor is the current delegate in the act claim; Actor.Act nests the earlier ones.
 	Actor *Actor
 	// ClientID is the application an OAuth access token was issued to.
 	ClientID string
@@ -54,8 +54,42 @@ type Claims struct {
 
 // Actor is the acting party of a delegated token (RFC 8693 section 4.1).
 type Actor struct {
-	// Subject is the actor's subject.
+	// Subject is the actor's ID: an agent's, a service principal's or a person's.
 	Subject string `json:"sub"`
+	// ActorType is "agent", "service" or "user".
+	ActorType string `json:"actor_type,omitempty"`
+	// AgentID identifies the agent when the actor is one.
+	AgentID string `json:"agent_id,omitempty"`
+	// Act is the actor that acted before this one, if any.
+	Act *Actor `json:"act,omitempty"`
+}
+
+// maxChain bounds how deep a chain is read; the server allows five.
+const maxChain = 16
+
+// Delegated reports whether a token exchange made the token, so someone acts for its subject.
+func (c *Claims) Delegated() bool { return c.Actor != nil || c.ExchangeDepth > 0 }
+
+// Chain lists the actors from the first to act for the subject to the current one; nil if none.
+func (c *Claims) Chain() []Actor { return c.Actor.Chain() }
+
+// Chain lists a, and the actors nested under it, from the first to act to a.
+func (a *Actor) Chain() []Actor {
+	var out []Actor
+	for cur := a; cur != nil && len(out) < maxChain; cur = cur.Act {
+		out = append([]Actor{{Subject: cur.Subject, ActorType: cur.ActorType, AgentID: cur.AgentID}}, out...)
+	}
+	return out
+}
+
+// ActsFor reports whether actorSubject appears anywhere in the token's chain.
+func (c *Claims) ActsFor(actorSubject string) bool {
+	for _, a := range c.Chain() {
+		if a.Subject == actorSubject || (a.AgentID != "" && a.AgentID == actorSubject) {
+			return true
+		}
+	}
+	return false
 }
 
 // Scopes returns the granted scopes.

@@ -6,6 +6,21 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Test organizations.** `Organizations.ListTestOrganizations`, `GetTestOrganization`,
+  `CreateTestOrganization`, `JoinTestOrganization`, `ResetTestOrganization` and
+  `DeleteTestOrganization` (`/v1/organizations/{organizationID}/test-organizations`), with
+  `CreateTestOrganizationParams`, `TestOrganizationJoin`, `TestOrganizationReset` and
+  `TestOrganizationResetCounts`. Creating, joining and resetting take a person's token
+  (`WithTokenSource`); resetting and deleting also a recent step-up.
+- `Organization.ParentOrganizationID` and `Organization.IsTestOrganization`.
+- The `test_organization` claim: `jwt.Claims.TestOrganization`,
+  `Introspection.TestOrganization` and `UserInfo.TestOrganization`, true only for a test
+  organization.
+- Error codes `CodePlanLimit`, `CodeOrganizationTestNeedsPerson`, `CodeOrganizationTestNested`
+  and `CodeOrganizationTestBilledByParent`.
+
 ## [0.2.0] — 2026-11-21
 
 Follows the Qeet ID API as it is now: organization names throughout, and

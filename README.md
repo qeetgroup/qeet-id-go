@@ -183,6 +183,35 @@ case *qeetid.MFAChallenge:
 }
 ```
 
+### 🧪 Test organizations
+
+A test organization is an organization of its own for development or staging, under yours: its people, applications
+and settings are its own, it has your plan, and it isn't billed. Your plan caps how many you have.
+
+```go
+// Creating, joining and resetting one is a person's act: use their token, not an API key.
+person, err := qeetid.NewClient(qeetid.WithTokenSource(qeetid.StaticToken(accessToken)))
+staging, err := person.Organizations.CreateTestOrganization(ctx, organizationID, qeetid.CreateTestOrganizationParams{
+	Slug: "acme-staging", Name: "Acme staging",
+})
+if apiErr, ok := errors.AsType[*qeetid.APIError](err); ok && apiErr.Code == qeetid.CodePlanLimit {
+	// the plan's test_organizations limit is reached (apiErr.Metadata["limit"])
+}
+
+page, err := client.Organizations.ListTestOrganizations(ctx, organizationID) // an API key may list and read them
+```
+
+| Method | Needs |
+|:--|:--|
+| `ListTestOrganizations` · `GetTestOrganization` | `organization.read`; an API key will do |
+| `CreateTestOrganization` · `JoinTestOrganization` | `organization.write` and a person's token (`CodeOrganizationTestNeedsPerson` otherwise) |
+| `ResetTestOrganization` · `DeleteTestOrganization` | `organization.write`, a person's token and a recent step-up (`CodeStepUpRequired`) |
+
+`Organization.ParentOrganizationID` names a test organization's parent (`IsTestOrganization` reports it), and every
+token issued in one carries `test_organization`: `jwt.Claims.TestOrganization`, `Introspection.TestOrganization` and
+`UserInfo.TestOrganization` are true there and false anywhere else, so your API can tell a test sign-in from a real one.
+Billing changes inside a test organization are refused with `CodeOrganizationTestBilledByParent`.
+
 ## 🚨 Errors
 
 ```go

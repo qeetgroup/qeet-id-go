@@ -563,6 +563,52 @@ var routeCases = []routeCase{
 		_, err := c.ServicePrincipals.RotateSecret(ctx, "organizationID-1", "principalID-1", RotateSecretParams{})
 		return err
 	}},
+	{name: "WorkloadIdentity.ListPresets", method: "GET", path: "/v1/organizations/organizationID-1/workload-identity-presets", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.WorkloadIdentity.ListPresets(ctx, "organizationID-1")
+		return err
+	}},
+	{name: "WorkloadIdentity.ListTrustSources", method: "GET", path: "/v1/organizations/organizationID-1/workload-trust-sources", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.WorkloadIdentity.ListTrustSources(ctx, "organizationID-1")
+		return err
+	}},
+	{name: "WorkloadIdentity.CreateTrustSource", method: "POST", path: "/v1/organizations/organizationID-1/workload-trust-sources", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.WorkloadIdentity.CreateTrustSource(ctx, "organizationID-1", CreateWorkloadTrustSourceParams{})
+		return err
+	}},
+	{name: "WorkloadIdentity.GetTrustSource", method: "GET", path: "/v1/organizations/organizationID-1/workload-trust-sources/trustSourceID-1", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.WorkloadIdentity.GetTrustSource(ctx, "organizationID-1", "trustSourceID-1")
+		return err
+	}},
+	{name: "WorkloadIdentity.UpdateTrustSource", method: "PATCH", path: "/v1/organizations/organizationID-1/workload-trust-sources/trustSourceID-1", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.WorkloadIdentity.UpdateTrustSource(ctx, "organizationID-1", "trustSourceID-1", UpdateWorkloadTrustSourceParams{})
+		return err
+	}},
+	{name: "WorkloadIdentity.DeleteTrustSource", method: "DELETE", path: "/v1/organizations/organizationID-1/workload-trust-sources/trustSourceID-1", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		return c.WorkloadIdentity.DeleteTrustSource(ctx, "organizationID-1", "trustSourceID-1")
+	}},
+	{name: "WorkloadIdentity.TestTrustSource", method: "POST", path: "/v1/organizations/organizationID-1/workload-trust-sources/trustSourceID-1/test", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.WorkloadIdentity.TestTrustSource(ctx, "organizationID-1", "trustSourceID-1", TestWorkloadTrustSourceParams{Token: "eyJ"})
+		return err
+	}},
+	{name: "WorkloadIdentity.ListRules", method: "GET", path: "/v1/organizations/organizationID-1/workload-trust-sources/trustSourceID-1/rules", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.WorkloadIdentity.ListRules(ctx, "organizationID-1", "trustSourceID-1")
+		return err
+	}},
+	{name: "WorkloadIdentity.CreateRule", method: "POST", path: "/v1/organizations/organizationID-1/workload-trust-sources/trustSourceID-1/rules", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.WorkloadIdentity.CreateRule(ctx, "organizationID-1", "trustSourceID-1", CreateWorkloadTrustRuleParams{})
+		return err
+	}},
+	{name: "WorkloadIdentity.GetRule", method: "GET", path: "/v1/organizations/organizationID-1/workload-trust-sources/trustSourceID-1/rules/ruleID-1", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.WorkloadIdentity.GetRule(ctx, "organizationID-1", "trustSourceID-1", "ruleID-1")
+		return err
+	}},
+	{name: "WorkloadIdentity.UpdateRule", method: "PATCH", path: "/v1/organizations/organizationID-1/workload-trust-sources/trustSourceID-1/rules/ruleID-1", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.WorkloadIdentity.UpdateRule(ctx, "organizationID-1", "trustSourceID-1", "ruleID-1", UpdateWorkloadTrustRuleParams{})
+		return err
+	}},
+	{name: "WorkloadIdentity.DeleteRule", method: "DELETE", path: "/v1/organizations/organizationID-1/workload-trust-sources/trustSourceID-1/rules/ruleID-1", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		return c.WorkloadIdentity.DeleteRule(ctx, "organizationID-1", "trustSourceID-1", "ruleID-1")
+	}},
 	{name: "SocialProviders.List", method: "GET", path: "/v1/organizations/organizationID-1/social/providers", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
 		_, err := c.SocialProviders.List(ctx, "organizationID-1")
 		return err

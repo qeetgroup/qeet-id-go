@@ -20,6 +20,10 @@ var handRouteCases = []routeCase{
 		return err
 	}},
 	{name: "OAuth.ExchangeToken", method: "POST", path: "/v1/oauth/token", public: true, basic: true, call: exchangeToken},
+	{name: "OAuth.ExchangeWorkloadToken", method: "POST", path: "/v1/oauth/token", public: true, call: func(ctx context.Context, c *Client) error {
+		_, err := c.OAuth.ExchangeWorkloadToken(ctx, WorkloadTokenParams{TrustSourceID: "ts", SubjectToken: "eyJ"})
+		return err
+	}},
 	{name: "OAuth.AuthorizeDevice", method: "POST", path: "/v1/oauth/device_authorization", public: true, call: func(ctx context.Context, c *Client) error {
 		_, err := c.OAuth.AuthorizeDevice(ctx, DeviceAuthorizationParams{ClientID: "tv"})
 		return err

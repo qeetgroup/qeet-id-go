@@ -52,6 +52,7 @@ type Client struct {
 	DeviceAuthorizations *DeviceAuthorizationsService
 	SigningKeys          *SigningKeysService
 	ServicePrincipals    *ServicePrincipalsService
+	WorkloadIdentity     *WorkloadIdentityService
 	SocialProviders      *SocialProvidersService
 	SAMLConnections      *SAMLConnectionsService
 	SAMLServiceProviders *SAMLServiceProvidersService
@@ -96,7 +97,7 @@ type Client struct {
 }
 
 // NewClient returns a Client configured by opts. Give it one credential:
-// WithAPIKey, WithClientCredentials or WithTokenSource. A client without one
+// WithAPIKey, WithClientCredentials, WithWorkloadIdentity or WithTokenSource. A client without one
 // can still call the public endpoints, such as token verification for verifiable
 // credentials and the OAuth endpoints that authenticate the calling
 // application.
@@ -152,6 +153,8 @@ func NewClient(opts ...Option) (*Client, error) {
 			c.cred = bearerCredential{ts: cr.ts}
 		case cr.cc != nil:
 			c.cred = bearerCredential{ts: newClientCredentialsSource(c, cr.cc)}
+		case cr.wi != nil:
+			c.cred = bearerCredential{ts: newWorkloadSource(c, cr.wi)}
 		}
 	}
 
@@ -180,6 +183,7 @@ func NewClient(opts ...Option) (*Client, error) {
 	c.DeviceAuthorizations = &DeviceAuthorizationsService{c: c}
 	c.SigningKeys = &SigningKeysService{c: c}
 	c.ServicePrincipals = &ServicePrincipalsService{c: c}
+	c.WorkloadIdentity = &WorkloadIdentityService{c: c}
 	c.SocialProviders = &SocialProvidersService{c: c}
 	c.SAMLConnections = &SAMLConnectionsService{c: c}
 	c.SAMLServiceProviders = &SAMLServiceProvidersService{c: c}

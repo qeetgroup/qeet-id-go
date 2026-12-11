@@ -249,6 +249,9 @@ const (
 	OAuthSlowDown             OAuthErrorCode = "slow_down"
 	OAuthExpiredToken         OAuthErrorCode = "expired_token"
 	OAuthUnknownUserID        OAuthErrorCode = "unknown_user_id"
+	// RFC 7591 section 3.2.2, from OAuthService.RegisterClient.
+	OAuthInvalidRedirectURI    OAuthErrorCode = "invalid_redirect_uri"
+	OAuthInvalidClientMetadata OAuthErrorCode = "invalid_client_metadata"
 )
 
 // OAuthError is the error the client returns when an OAuth endpoint answers

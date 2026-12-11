@@ -90,6 +90,8 @@ func TestOAuthErrorShape(t *testing.T) {
 		{400, `{"error":"unauthorized_client","error_description":"The service principal is disabled."}`, OAuthUnauthorizedClient, ErrInvalidRequest},
 		{400, `{"error":"unsupported_grant_type","error_description":"Only client_credentials is supported."}`, OAuthUnsupportedGrantType, ErrInvalidRequest},
 		{400, `{"error":"invalid_grant","error_description":"The code was already used."}`, OAuthInvalidGrant, ErrInvalidRequest},
+		{400, `{"error":"invalid_redirect_uri","error_description":"a redirect URI is https, or http on a loopback address"}`, OAuthInvalidRedirectURI, ErrInvalidRequest},
+		{400, `{"error":"invalid_client_metadata","error_description":"only public clients register themselves"}`, OAuthInvalidClientMetadata, ErrInvalidRequest},
 		{400, `{"error":"invalid_scope"}`, OAuthInvalidScope, ErrInvalidRequest},
 		{400, `{"error":"invalid_target","error_description":"resource must be an absolute URI without a fragment"}`, OAuthInvalidTarget, ErrInvalidRequest},
 		{400, `{"error":"authorization_pending"}`, OAuthAuthorizationPending, ErrInvalidRequest},

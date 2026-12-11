@@ -345,6 +345,24 @@ mux.Handle("GET /invoices", v.Middleware(jwt.RequireScope("invoices.read")(http.
 Local verification cannot see a session that ended before its token expired. Where revocation must take effect at once,
 handle the `session.revoked` webhook or call `client.OAuth.Introspect`.
 
+### 🛰️ MCP servers
+
+An MCP server serves RFC 9728 metadata that names Qeet ID, and its refusals point MCP clients to it (MCP
+authorization, revision 2025-11-25). `jwt.ProtectedResource` does both:
+
+```go
+mcp := jwt.ProtectedResource{Resource: "https://mcp.example.com", AuthorizationServer: meta.Issuer, ScopesSupported: []string{"files:read"}}
+v, err := jwt.NewVerifier(meta.Issuer, mcp.Resource, jwt.WithJWKSURL(meta.JWKSURI))
+
+mux.Handle("GET /.well-known/oauth-protected-resource", mcp.MetadataHandler())
+mux.Handle("POST /mcp", mcp.Middleware(v, "files:read")(mcpHandler)) // WWW-Authenticate: Bearer …, resource_metadata="…"
+```
+
+MCP clients register themselves (a client ID metadata document, or `client.OAuth.RegisterClient`, RFC 7591) and join
+your organization on their first sign-in, unverified. `client.OIDCClients.SetSelfRegistrationPolicy` decides which may
+(`ApprovalOpen`, `ApprovalRequired`, `ApprovalTrustedOnly`, trusted domains, scopes), and `client.OIDCClients.Approve`
+lets one waiting for approval in.
+
 ## 🤝 OAuth
 
 `client.OAuth` runs the requests in which your application is the OAuth client of Qeet ID. They authenticate the
@@ -367,6 +385,7 @@ fmt.Println(tok.ExpiresIn, tok.Expiry())
 | `AuthorizeDevice` · `AuthorizeBackchannel` | `POST /v1/oauth/device_authorization` · `POST /v1/oauth/bc-authorize` |
 | `Introspect` · `Revoke` | `POST /oauth/introspect` · `POST /oauth/revoke` |
 | `UserInfo` · `Discover` | `GET /v1/oauth/userinfo` · `GET /.well-known/openid-configuration` |
+| `RegisterClient` | `POST /v1/oauth/register`: RFC 7591, a public client, no credentials sent; refusals are `OAuthInvalidRedirectURI` and `OAuthInvalidClientMetadata` |
 
 ## 🧪 Examples
 

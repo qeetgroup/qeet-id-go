@@ -257,7 +257,7 @@ func TestIntrospect(t *testing.T) {
 	f := &fakeAPI{answers: []func(*http.Request) *http.Response{
 		answer(http.StatusOK, `{"active":true,"token_type":"Bearer","sub":"u1","scope":"openid email","iss":"qeet-id",
 			"aud":["qeet-id","https://mcp.example.com"],"client_id":"app","resource":"https://mcp.example.com",
-			"exp":1762337400,"iat":1762336800,"organization_id":"t1","sid":"s1","act":{"sub":"agent-7"}}`),
+			"exp":1762337400,"iat":1762336800,"organization_id":"t1","sid":"s1","act":{"sub":"agent-7"},"test_organization":true}`),
 		answer(http.StatusOK, `{"active":false}`),
 		answer(http.StatusUnauthorized, `{"error":{"code":"oidc.client_auth_failed","message":"The client could not be authenticated."}}`),
 	}}
@@ -270,7 +270,7 @@ func TestIntrospect(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !in.Active || in.Subject != "u1" || len(in.Audience) != 2 || len(in.Resource) != 1 || in.Actor == nil || in.Actor.Subject != "agent-7" ||
-		in.ExpiresAt.Unix() != 1762337400 || in.SessionID != "s1" {
+		in.ExpiresAt.Unix() != 1762337400 || in.SessionID != "s1" || !in.TestOrganization {
 		t.Errorf("introspection = %+v", in)
 	}
 	if f.calls()[0].path != "/oauth/introspect" {
@@ -278,7 +278,7 @@ func TestIntrospect(t *testing.T) {
 	}
 
 	in, err = c.OAuth.Introspect(ctx, params)
-	if err != nil || in.Active {
+	if err != nil || in.Active || in.TestOrganization {
 		t.Fatalf("inactive token: %+v, %v", in, err)
 	}
 
@@ -292,14 +292,24 @@ func TestIntrospect(t *testing.T) {
 }
 
 func TestUserInfoSendsThePersonsToken(t *testing.T) {
-	f := &fakeAPI{answers: []func(*http.Request) *http.Response{answer(http.StatusOK, `{"sub":"u1","email":"ada@example.com","email_verified":true}`)}}
+	f := &fakeAPI{answers: []func(*http.Request) *http.Response{
+		answer(http.StatusOK, `{"sub":"u1","email":"ada@example.com","email_verified":true}`),
+		answer(http.StatusOK, `{"sub":"u2","organization_id":"to-1","test_organization":true}`),
+	}}
 	c := newFakeClient(t, f)
 	info, err := c.OAuth.UserInfo(context.Background(), "eyJ.person")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Email != "ada@example.com" || !info.EmailVerified {
+	if info.Email != "ada@example.com" || !info.EmailVerified || info.TestOrganization {
 		t.Errorf("info = %+v", info)
+	}
+	tester, err := c.OAuth.UserInfo(context.Background(), "eyJ.tester")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tester.TestOrganization || tester.OrganizationID != "to-1" {
+		t.Errorf("test organization info = %+v", tester)
 	}
 	if got := f.calls()[0].header.Get("Authorization"); got != "Bearer eyJ.person" {
 		t.Errorf("Authorization = %q, want the person's token, not the API key", got)

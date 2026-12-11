@@ -307,3 +307,116 @@ func TestCursorListsWithSummaries(t *testing.T) {
 		}
 	}
 }
+
+const testOrganizationJSON = `{"id":"to-1","slug":"acme-staging","name":"Acme staging","status":"active","plan":"free",
+	"region":"ap-south-1","logo_url":"","metadata":{},"created_at":"2026-12-11T09:30:00Z","updated_at":"2026-12-11T09:30:00Z",
+	"deletion_due_at":null,"parent_organization_id":"org-1"}`
+
+func TestTestOrganizationsActAsThePerson(t *testing.T) {
+	f := &fakeAPI{answers: []func(*http.Request) *http.Response{
+		answer(201, testOrganizationJSON),
+		answer(200, `{"items":[`+testOrganizationJSON+`],"truncated":true}`),
+		answer(200, `{"organization":`+testOrganizationJSON+`,"joined":false}`),
+		answer(200, `{"organization":`+testOrganizationJSON+`,"reset":{"rows_deleted":{"auth.oidc_clients":2,"rbac.user_roles":14},
+			"accounts_removed":12,"accounts_detached":1}}`),
+		answer(204, ``),
+	}}
+	c, err := NewClient(
+		WithTokenSource(StaticToken("eyJ.person")),
+		WithBaseURL("https://api.example.test"),
+		WithHTTPClient(&http.Client{Transport: roundTripFunc(f.roundTrip)}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	org, err := c.Organizations.CreateTestOrganization(ctx, "org-1", CreateTestOrganizationParams{Slug: "acme-staging", Name: "Acme staging"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if org.ParentOrganizationID == nil || *org.ParentOrganizationID != "org-1" || !org.IsTestOrganization() || org.Plan != OrganizationPlanFree {
+		t.Fatalf("organization = %+v", org)
+	}
+	if got := f.calls()[0].body; got != `{"slug":"acme-staging","name":"Acme staging"}` {
+		t.Errorf("body = %s", got)
+	}
+
+	page, err := c.Organizations.ListTestOrganizations(ctx, "org-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !page.Truncated || page.HasMore() || len(page.Items) != 1 || !page.Items[0].IsTestOrganization() {
+		t.Fatalf("page = %+v", page)
+	}
+
+	joined, err := c.Organizations.JoinTestOrganization(ctx, "org-1", "to-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if joined.Joined || joined.Organization.ID != "to-1" {
+		t.Fatalf("join = %+v", joined)
+	}
+
+	reset, err := c.Organizations.ResetTestOrganization(ctx, "org-1", "to-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reset.Reset.RowsDeleted["auth.oidc_clients"] != 2 || reset.Reset.AccountsRemoved != 12 || reset.Reset.AccountsDetached != 1 ||
+		reset.Organization.ID != "to-1" {
+		t.Fatalf("reset = %+v", reset)
+	}
+
+	if err := c.Organizations.DeleteTestOrganization(ctx, "org-1", "to-1"); err != nil {
+		t.Fatal(err)
+	}
+	for i, call := range f.calls() {
+		if got := call.header.Get("Authorization"); got != "Bearer eyJ.person" {
+			t.Errorf("call %d: Authorization = %q, want the person's token", i, got)
+		}
+	}
+}
+
+func TestOrganizationWithoutParentIsNotATest(t *testing.T) {
+	var org Organization
+	if err := json.Unmarshal([]byte(`{"id":"org-1","parent_organization_id":null}`), &org); err != nil {
+		t.Fatal(err)
+	}
+	if org.IsTestOrganization() || org.ParentOrganizationID != nil {
+		t.Fatalf("organization = %+v", org)
+	}
+	if (*Organization)(nil).IsTestOrganization() {
+		t.Error("a nil organization is a test organization")
+	}
+}
+
+func TestTestOrganizationRefusals(t *testing.T) {
+	cases := []struct {
+		status   int
+		body     string
+		sentinel error
+		code     string
+	}{
+		{403, `{"error":{"code":"organization.test_needs_person","message":"A person must do this."}}`, ErrForbidden, CodeOrganizationTestNeedsPerson},
+		{402, `{"error":{"code":"billing.plan_limit","message":"You've reached your plan's limit.",
+			"metadata":{"resource":"test_organizations","limit":1,"required_plan":"pro"}}}`, ErrPaymentRequired, CodePlanLimit},
+		{409, `{"error":{"code":"organization.test_nested","message":"A test organization can't have its own."}}`, ErrConflict, CodeOrganizationTestNested},
+	}
+	for _, tc := range cases {
+		t.Run(tc.code, func(t *testing.T) {
+			f := &fakeAPI{answers: []func(*http.Request) *http.Response{answer(tc.status, tc.body)}}
+			c := newFakeClient(t, f)
+			_, err := c.Organizations.CreateTestOrganization(context.Background(), "org-1", CreateTestOrganizationParams{Slug: "s", Name: "n"})
+			var apiErr *APIError
+			if !errors.Is(err, tc.sentinel) || !errors.As(err, &apiErr) || apiErr.Code != tc.code {
+				t.Fatalf("err = %v, want %s", err, tc.code)
+			}
+			if tc.code == CodePlanLimit && apiErr.Metadata["resource"] != "test_organizations" {
+				t.Errorf("metadata = %v", apiErr.Metadata)
+			}
+			if n := len(f.calls()); n != 1 {
+				t.Errorf("sent %d requests, want 1: a refused write is never retried", n)
+			}
+		})
+	}
+}

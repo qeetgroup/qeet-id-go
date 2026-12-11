@@ -44,6 +44,10 @@ type Claims struct {
 	ClientID string
 	// ExchangeDepth counts the token exchanges that produced the token.
 	ExchangeDepth int
+	// TestOrganization reports a token issued in a test organization (the
+	// test_organization claim), so an API can tell a test sign-in from a real
+	// one. It is false for any other organization.
+	TestOrganization bool
 	// Custom holds the claims an authentication hook added, from the token's
 	// claims object. Numbers in it are json.Number values.
 	Custom map[string]any
@@ -69,23 +73,24 @@ func (c *Claims) HasAudience(audience string) bool { return slices.Contains(c.Au
 
 func parseClaims(payloadB64 string) (*Claims, error) {
 	var raw struct {
-		Issuer         string          `json:"iss"`
-		Subject        string          `json:"sub"`
-		Audience       json.RawMessage `json:"aud"`
-		ExpiresAt      json.Number     `json:"exp"`
-		NotBefore      json.Number     `json:"nbf"`
-		IssuedAt       json.Number     `json:"iat"`
-		ID             string          `json:"jti"`
-		UserID         string          `json:"user_id"`
-		OrganizationID string          `json:"organization_id"`
-		SessionID      string          `json:"sid"`
-		Scope          string          `json:"scope"`
-		ActorType      string          `json:"actor_type"`
-		AgentID        string          `json:"agent_id"`
-		Actor          *Actor          `json:"act"`
-		ClientID       string          `json:"client_id"`
-		ExchangeDepth  int             `json:"exchange_depth"`
-		Custom         map[string]any  `json:"claims"`
+		Issuer           string          `json:"iss"`
+		Subject          string          `json:"sub"`
+		Audience         json.RawMessage `json:"aud"`
+		ExpiresAt        json.Number     `json:"exp"`
+		NotBefore        json.Number     `json:"nbf"`
+		IssuedAt         json.Number     `json:"iat"`
+		ID               string          `json:"jti"`
+		UserID           string          `json:"user_id"`
+		OrganizationID   string          `json:"organization_id"`
+		SessionID        string          `json:"sid"`
+		Scope            string          `json:"scope"`
+		ActorType        string          `json:"actor_type"`
+		AgentID          string          `json:"agent_id"`
+		Actor            *Actor          `json:"act"`
+		ClientID         string          `json:"client_id"`
+		ExchangeDepth    int             `json:"exchange_depth"`
+		TestOrganization bool            `json:"test_organization"`
+		Custom           map[string]any  `json:"claims"`
 	}
 	if err := decodeSegment(payloadB64, &raw); err != nil {
 		return nil, err
@@ -106,7 +111,7 @@ func parseClaims(payloadB64 string) (*Claims, error) {
 		ExpiresAt: exp, NotBefore: nbf, IssuedAt: iat, ID: raw.ID,
 		UserID: raw.UserID, OrganizationID: raw.OrganizationID, SessionID: raw.SessionID, Scope: raw.Scope,
 		ActorType: raw.ActorType, AgentID: raw.AgentID, Actor: raw.Actor, ClientID: raw.ClientID,
-		ExchangeDepth: raw.ExchangeDepth, Custom: raw.Custom, Raw: payload,
+		ExchangeDepth: raw.ExchangeDepth, TestOrganization: raw.TestOrganization, Custom: raw.Custom, Raw: payload,
 	}, nil
 }
 

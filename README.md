@@ -25,7 +25,7 @@
 | 🔁 **Safe retries** | Exponential backoff with jitter, `Retry-After`, idempotency keys; never a retry that could apply a write twice |
 | 📄 **Pagination** | `Page[T]` for one page, `All` iterators (`iter.Seq2`) for every item, `Truncated` on capped lists |
 | 🪝 **Webhooks** | Package `webhook`: constant-time signature checks, replay protection, secret rotation, typed events, a `net/http` handler |
-| 🔑 **Token verification** | Package `jwt`: ES256 access tokens checked locally against the published keys, with middleware |
+| 🔑 **Token verification** | Package `jwt`: ES256 access tokens checked locally against the published keys, with middleware; ML-DSA-65/87 (post-quantum) with `jwt.WithPostQuantum()` |
 | 🤝 **OAuth** | Client credentials, code exchange, refresh, token exchange, device and backchannel flows, introspection, revocation |
 | 🪶 **No dependencies** | The Go standard library only |
 
@@ -337,10 +337,20 @@ mux.Handle("GET /invoices", v.Middleware(jwt.RequireScope("invoices.read")(http.
 
 | | |
 |:--|:--|
-| 🔒 **Strict** | ES256 only, a `kid` that names a published key, `exp` and `nbf` with 30 s leeway, issuer and audience both required |
+| 🔒 **Strict** | ES256 (and ML-DSA with `WithPostQuantum`), each key only in its own algorithm, a `kid` that names a published key, `exp` and `nbf` with 30 s leeway, issuer and audience both required |
 | 🔄 **Key rotation** | Keys cached for ten minutes and fetched again when a token names a new `kid` — no restart needed |
 | 🧱 **Resilient** | Unknown key IDs trigger at most one fetch a minute; cached keys keep working through an outage of the key endpoint |
 | 🌐 **Middleware** | 401 for a missing or invalid token, 403 for a missing scope, 503 when the keys cannot be fetched |
+
+An application can have its tokens signed with ML-DSA-65 or ML-DSA-87 (FIPS 204, RFC 9964) instead of ES256. Their
+keys are published apart, at the discovery document's `pq_jwks_uri`. Read that key set to verify both kinds:
+
+```go
+v, err := jwt.NewVerifier(meta.Issuer, "https://api.example.com", jwt.WithPostQuantum(), jwt.WithJWKSURL(meta.PQJWKSURI))
+```
+
+ML-DSA needs Go 1.27 or later (`crypto/mldsa`); built with Go 1.26, the verifier refuses ML-DSA tokens with
+`ErrUnsupportedAlgorithm` and still verifies ES256 ones. ML-DSA tokens are about 4.4 KB (ML-DSA-65) or 6.2 KB (ML-DSA-87).
 
 Local verification cannot see a session that ended before its token expired. Where revocation must take effect at once,
 handle the `session.revoked` webhook or call `client.OAuth.Introspect`.

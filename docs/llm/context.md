@@ -81,7 +81,8 @@ returning `iter.Seq2[*T, error]`; capped lists report `Truncated`.
 
 `webhook`: HMAC-SHA256 of `timestamp + "." + body`, `hmac.Equal`, five-minute tolerance, any of
 several signatures and secrets; auth-hook calls are signed the same way, so `Verifier.Verify` checks
-them too. `jwt`: ES256 with raw r‖s signatures converted to ASN.1, keys from
+them too. `jwt`: ES256 with raw r‖s signatures converted to ASN.1, and ML-DSA-65/87 (RFC 9964 AKP keys,
+`crypto/mldsa`, Go 1.27+ via a build tag) with `WithPostQuantum`, each key held to its own `alg`; keys from
 the JWKS cached ten minutes, unknown `kid` refresh at most once a minute, shared fetches, stale keys
 during outages.
 

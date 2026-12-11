@@ -27,7 +27,8 @@ type keySet struct {
 	minRefresh time.Duration
 
 	mu          sync.Mutex
-	keys        map[string]*ecdsa.PublicKey
+	keys        map[string]*verificationKey
+	unsupported map[string]string // kid -> ML-DSA alg this Go release can't verify
 	fetchedAt   time.Time
 	lastAttempt time.Time
 	inFlight    bool   // a fetch is running; callers wait for it
@@ -41,7 +42,7 @@ type keySet struct {
 // when the cached one is older than the TTL, or when kid is unknown; fetches
 // are at least minRefresh apart. A failed fetch falls back to the cached keys
 // when they hold kid.
-func (k *keySet) get(ctx context.Context, kid string) (*ecdsa.PublicKey, error) {
+func (k *keySet) get(ctx context.Context, kid string) (*verificationKey, error) {
 	key, fresh, empty, mayFetch := k.lookup(kid)
 	if key != nil && fresh {
 		return key, nil
@@ -53,7 +54,7 @@ func (k *keySet) get(ctx context.Context, kid string) (*ecdsa.PublicKey, error) 
 		case empty:
 			return nil, fmt.Errorf("%w: waiting before fetching the keys again", ErrKeysUnavailable)
 		}
-		return nil, ErrUnknownKey
+		return nil, k.unknown(kid)
 	}
 	if err := k.refresh(ctx); err != nil {
 		if key != nil {
@@ -64,12 +65,24 @@ func (k *keySet) get(ctx context.Context, kid string) (*ecdsa.PublicKey, error) 
 	if key, _, _, _ = k.lookup(kid); key != nil {
 		return key, nil
 	}
-	return nil, ErrUnknownKey
+	return nil, k.unknown(kid)
+}
+
+// unknown is the error for a kid with no usable key: ErrUnsupportedAlgorithm
+// when it names an ML-DSA key this Go release can't verify.
+func (k *keySet) unknown(kid string) error {
+	k.mu.Lock()
+	alg, ok := k.unsupported[kid]
+	k.mu.Unlock()
+	if ok {
+		return fmt.Errorf("%w: %s needs Go 1.27 or later", ErrUnsupportedAlgorithm, alg)
+	}
+	return ErrUnknownKey
 }
 
 // lookup returns the cached key for kid, whether the cache is within its TTL,
 // whether it is empty, and whether a fetch may be made now.
-func (k *keySet) lookup(kid string) (key *ecdsa.PublicKey, fresh, empty, mayFetch bool) {
+func (k *keySet) lookup(kid string) (key *verificationKey, fresh, empty, mayFetch bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := k.now()
@@ -100,7 +113,7 @@ func (k *keySet) refresh(ctx context.Context) error {
 	k.lastAttempt, k.inFlight = k.now(), true
 	k.mu.Unlock()
 
-	keys, err := k.fetch(ctx)
+	keys, unsupported, err := k.fetch(ctx)
 	if err != nil {
 		err = fmt.Errorf("%w: %w", ErrKeysUnavailable, err)
 	}
@@ -108,7 +121,7 @@ func (k *keySet) refresh(ctx context.Context) error {
 	k.inFlight, k.lastErr = false, err
 	k.generation++
 	if err == nil {
-		k.keys, k.fetchedAt = keys, k.now()
+		k.keys, k.unsupported, k.fetchedAt = keys, unsupported, k.now()
 	}
 	k.mu.Unlock()
 	return err
@@ -119,46 +132,88 @@ type jwk struct {
 	Crv string `json:"crv"`
 	X   string `json:"x"`
 	Y   string `json:"y"`
+	Pub string `json:"pub"` // an AKP (ML-DSA) key's public key
 	Kid string `json:"kid"`
 	Use string `json:"use"`
 	Alg string `json:"alg"`
 }
 
-func (k *keySet) fetch(ctx context.Context) (map[string]*ecdsa.PublicKey, error) {
+// verificationKey is a published key and the one algorithm it verifies.
+type verificationKey struct {
+	alg    string
+	verify func(signingInput, sig []byte) bool
+}
+
+func (k *keySet) fetch(ctx context.Context) (map[string]*verificationKey, map[string]string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, k.url, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", version.UserAgent())
 	resp, err := k.hc.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s answered %d", k.url, resp.StatusCode)
+		return nil, nil, fmt.Errorf("GET %s answered %d", k.url, resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxJWKSBytes))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var doc struct {
 		Keys []jwk `json:"keys"`
 	}
 	if err := json.Unmarshal(body, &doc); err != nil {
-		return nil, fmt.Errorf("decode JWKS: %w", err)
+		return nil, nil, fmt.Errorf("decode JWKS: %w", err)
 	}
-	keys := make(map[string]*ecdsa.PublicKey, len(doc.Keys))
+	keys := make(map[string]*verificationKey, len(doc.Keys))
+	unsupported := map[string]string{}
 	for _, j := range doc.Keys {
-		if pub, err := j.publicKey(); err == nil && j.Kid != "" {
-			keys[j.Kid] = pub
+		if j.Kid == "" {
+			continue
+		}
+		key, err := j.verificationKey()
+		switch {
+		case err == nil:
+			keys[j.Kid] = key
+		case errors.Is(err, errMLDSAUnavailable):
+			unsupported[j.Kid] = j.Alg
 		}
 	}
-	if len(keys) == 0 {
-		return nil, errors.New("the JWKS holds no usable ES256 key")
+	if len(keys) == 0 && len(unsupported) == 0 {
+		return nil, nil, errors.New("the JWKS holds no usable key")
 	}
-	return keys, nil
+	return keys, unsupported, nil
+}
+
+// verificationKey converts a signing JWK: an EC P-256 key verifies ES256, an
+// AKP key (RFC 9964) the ML-DSA algorithm it names. Other keys are rejected.
+func (j jwk) verificationKey() (*verificationKey, error) {
+	if j.Use != "" && j.Use != "sig" {
+		return nil, errors.New("not a signing key")
+	}
+	if j.Kty == "AKP" {
+		if !isMLDSA(j.Alg) {
+			return nil, errors.New("not an ML-DSA-65 or ML-DSA-87 key")
+		}
+		raw, err := base64.RawURLEncoding.DecodeString(j.Pub)
+		if err != nil {
+			return nil, errors.New("malformed public key")
+		}
+		verify, err := mldsaVerifier(j.Alg, raw)
+		if err != nil {
+			return nil, err
+		}
+		return &verificationKey{alg: j.Alg, verify: verify}, nil
+	}
+	pub, err := j.publicKey()
+	if err != nil {
+		return nil, err
+	}
+	return &verificationKey{alg: algES256, verify: func(input, sig []byte) bool { return verifyES256(pub, input, sig) }}, nil
 }
 
 // publicKey converts an EC P-256 signing JWK to a public key. Keys for other

@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **ML-DSA tokens (post-quantum).** `jwt.WithPostQuantum()` makes a verifier read the key set that holds the
+  ML-DSA keys (`jwt.DefaultPQJWKSURL`, the discovery document's `pq_jwks_uri`, now
+  `ProviderMetadata.PQJWKSURI`) and accept the tokens of applications signed with ML-DSA-65 or ML-DSA-87 (FIPS 204,
+  RFC 9964). Each key verifies only its own algorithm. Needs Go 1.27 or later; with Go 1.26 an ML-DSA token is
+  refused with `ErrUnsupportedAlgorithm`.
+
 ## [0.2.0] — 2026-11-21
 
 Follows the Qeet ID API as it is now: organization names throughout, and

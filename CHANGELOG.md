@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `EmailDelivery.GetSendingDomain` and `EmailDelivery.VerifySendingDomain`: read the organization's
+  sending domain (its DNS records with what the last check found, its status, and 30-day bounce and
+  complaint rates) and check it now. Setting and removing it need a person's step-up, so an API key
+  can't, and they aren't wrapped.
+
 ## [0.2.0] — 2026-11-21
 
 Follows the Qeet ID API as it is now: organization names throughout, and

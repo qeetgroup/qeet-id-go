@@ -268,7 +268,7 @@ func TestPlatformIdentityTokens(t *testing.T) {
 	}
 	status = http.StatusOK
 
-	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
 	defer slow.Close()
 	quick, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancel()

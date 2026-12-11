@@ -23,8 +23,8 @@ const (
 // The environment variables workload identity reads when it is not given its settings.
 const (
 	EnvTrustSourceID     = "QEET_ID_TRUST_SOURCE_ID"
-	EnvIdentityTokenFile = "QEET_ID_IDENTITY_TOKEN_FILE"
-	EnvIdentityToken     = "QEET_ID_IDENTITY_TOKEN"
+	EnvIdentityTokenFile = "QEET_ID_IDENTITY_TOKEN_FILE" // #nosec G101 -- a variable name, not a credential
+	EnvIdentityToken     = "QEET_ID_IDENTITY_TOKEN"      // #nosec G101 -- a variable name, not a credential
 )
 
 // WorkloadTokenParams are the parameters of OAuthService.ExchangeWorkloadToken.
@@ -96,7 +96,7 @@ const identityHTTPTimeout = 10 * time.Second
 // is always current.
 func IdentityTokenFile(path string) IdentityTokenSource {
 	return IdentityTokenFunc(func(context.Context) (string, error) {
-		f, err := os.Open(path) // #nosec G304 -- the path the caller configured
+		f, err := os.Open(path) // #nosec G304 G703 -- the path the caller configured
 		if err != nil {
 			return "", fmt.Errorf("qeetid: identity token file: %w", err)
 		}
@@ -129,6 +129,7 @@ type githubActionsSource struct {
 	hc       *http.Client
 }
 
+// IdentityToken asks the Actions runtime for a token for the source's audience.
 func (g *githubActionsSource) IdentityToken(ctx context.Context) (string, error) {
 	requestURL, bearer := os.Getenv("ACTIONS_ID_TOKEN_REQUEST_URL"), os.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 	if requestURL == "" || bearer == "" {
@@ -168,6 +169,7 @@ type googleSource struct {
 	hc             *http.Client
 }
 
+// IdentityToken asks the metadata server for a token for the source's audience.
 func (g *googleSource) IdentityToken(ctx context.Context) (string, error) {
 	q := url.Values{"audience": {g.audience}, "format": {"full"}}
 	body, err := identityGet(ctx, g.hc, g.base+"?"+q.Encode(), "Google identity token", "Metadata-Flavor", "Google")
@@ -193,6 +195,7 @@ type azureSource struct {
 	hc                       *http.Client
 }
 
+// IdentityToken asks the managed identity endpoint for a token for the resource.
 func (a *azureSource) IdentityToken(ctx context.Context) (string, error) {
 	q := url.Values{"resource": {a.resource}}
 	if a.clientID != "" {
@@ -222,12 +225,12 @@ func (a *azureSource) IdentityToken(ctx context.Context) (string, error) {
 // identityGet fetches rawURL with one header and returns at most maxIdentityTokenBytes of a 200
 // answer's body. Errors name what but never carry the answer, which may hold a token.
 func identityGet(ctx context.Context, hc *http.Client, rawURL, what, header, value string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil) // #nosec G704 -- the platform's own token service
 	if err != nil {
 		return nil, fmt.Errorf("qeetid: %s: %w", what, err)
 	}
 	req.Header.Set(header, value)
-	resp, err := hc.Do(req) // #nosec G107 -- the platform's own token service
+	resp, err := hc.Do(req) // #nosec G107 G704 -- the platform's own token service
 	if err != nil {
 		return nil, fmt.Errorf("qeetid: %s: %w", what, err)
 	}

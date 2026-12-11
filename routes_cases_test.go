@@ -1053,6 +1053,18 @@ var routeCases = []routeCase{
 	{name: "Audit.ResolveAnomaly", method: "POST", path: "/v1/organizations/organizationID-1/audit/anomalies/anomalyID-1/resolve", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
 		return c.Audit.ResolveAnomaly(ctx, "organizationID-1", "anomalyID-1")
 	}},
+	{name: "Audit.SuspendFromAnomaly", method: "POST", path: "/v1/organizations/organizationID-1/audit/anomalies/anomalyID-1/suspend", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.Audit.SuspendFromAnomaly(ctx, "organizationID-1", "anomalyID-1")
+		return err
+	}},
+	{name: "Audit.PrivilegeAlertSettings", method: "GET", path: "/v1/organizations/organizationID-1/audit/privilege-alert-settings", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.Audit.PrivilegeAlertSettings(ctx, "organizationID-1")
+		return err
+	}},
+	{name: "Audit.UpdatePrivilegeAlertSettings", method: "PUT", path: "/v1/organizations/organizationID-1/audit/privilege-alert-settings", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.Audit.UpdatePrivilegeAlertSettings(ctx, "organizationID-1", UpdatePrivilegeAlertSettingsParams{})
+		return err
+	}},
 	{name: "Audit.AnomalySettings", method: "GET", path: "/v1/organizations/organizationID-1/audit/anomaly-settings", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
 		_, err := c.Audit.AnomalySettings(ctx, "organizationID-1")
 		return err

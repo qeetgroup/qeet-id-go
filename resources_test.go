@@ -307,3 +307,33 @@ func TestCursorListsWithSummaries(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivilegeAlertSettingsSendEmptyListsAndReadAlerts(t *testing.T) {
+	settings := `{"organization_id":"t1","dormant_admins":{"enabled":true,"days":45},"grant_spikes":{"enabled":true,"min_grants":25},
+		"recipients":{"owners":false,"user_ids":[],"emails":["security@example.com"]},"updated_at":"2027-01-12T09:30:00Z"}`
+	anomalies := `{"items":[{"id":"a1","score":0.95,"reasons":["admin_reactivated"],"status":"resolved","resolution":"suspended",
+		"details":{"inactive_days":101,"sign_in_event_id":"e2"}}]}`
+	f := &fakeAPI{answers: []func(*http.Request) *http.Response{answer(200, settings), answer(200, anomalies)}}
+	c := newFakeClient(t, f)
+	got, err := c.Audit.UpdatePrivilegeAlertSettings(context.Background(), "t1", UpdatePrivilegeAlertSettingsParams{
+		DormantAdmins: DormantAdminAlertSettings{Enabled: true, Days: 45},
+		GrantSpikes:   GrantSpikeAlertSettings{Enabled: true, MinGrants: 25},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DormantAdmins.Days != 45 || got.Recipients.Emails[0] != "security@example.com" || got.UpdatedAt == nil {
+		t.Fatalf("settings = %+v", got)
+	}
+	if body := f.calls()[0].body; !strings.Contains(body, `"user_ids":[]`) || !strings.Contains(body, `"emails":[]`) {
+		t.Errorf("nil lists sent as %s, want empty lists", body)
+	}
+	page, err := c.Audit.ListAnomalies(context.Background(), "t1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := page.Items[0]
+	if a.Reasons[0] != AuditAnomalyReasonAdminReactivated || a.Resolution != AuditAnomalyResolutionSuspended || a.Details["sign_in_event_id"] != "e2" {
+		t.Fatalf("anomaly = %+v", a)
+	}
+}

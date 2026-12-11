@@ -2,6 +2,7 @@ package qeetid
 
 import (
 	"context"
+	"encoding/json"
 	"iter"
 	"net/http"
 	"net/url"
@@ -96,6 +97,42 @@ func (s *AuditService) ResolveAnomaly(ctx context.Context, organizationID, anoma
 		path:     "/v1/organizations/{organizationID}/audit/anomalies/{anomalyID}/resolve",
 		pathArgs: []string{organizationID, anomalyID},
 	}, nil, opts)
+}
+
+// SuspendFromAnomaly suspends the account an open anomaly is about, as Users.Update would, and resolves it
+// as suspended. The caller must outrank the account.
+//
+// API: POST /v1/organizations/{organizationID}/audit/anomalies/{id}/suspend
+func (s *AuditService) SuspendFromAnomaly(ctx context.Context, organizationID, anomalyID string, opts ...RequestOption) (*AnomalySuspension, error) {
+	return call[AnomalySuspension](ctx, s.c, &request{
+		method:   http.MethodPost,
+		path:     "/v1/organizations/{organizationID}/audit/anomalies/{anomalyID}/suspend",
+		pathArgs: []string{organizationID, anomalyID},
+	}, opts)
+}
+
+// PrivilegeAlertSettings returns the dormant-admin and grant-spike alert settings, or the defaults.
+//
+// API: GET /v1/organizations/{organizationID}/audit/privilege-alert-settings
+func (s *AuditService) PrivilegeAlertSettings(ctx context.Context, organizationID string, opts ...RequestOption) (*PrivilegeAlertSettings, error) {
+	return call[PrivilegeAlertSettings](ctx, s.c, &request{
+		method:   http.MethodGet,
+		path:     "/v1/organizations/{organizationID}/audit/privilege-alert-settings",
+		pathArgs: []string{organizationID},
+	}, opts)
+}
+
+// UpdatePrivilegeAlertSettings replaces the dormant-admin and grant-spike alert settings; every part is
+// sent in full. Values other than the saved ones or the defaults need the privilege_alerts plan feature.
+//
+// API: PUT /v1/organizations/{organizationID}/audit/privilege-alert-settings
+func (s *AuditService) UpdatePrivilegeAlertSettings(ctx context.Context, organizationID string, params UpdatePrivilegeAlertSettingsParams, opts ...RequestOption) (*PrivilegeAlertSettings, error) {
+	return call[PrivilegeAlertSettings](ctx, s.c, &request{
+		method:   http.MethodPut,
+		path:     "/v1/organizations/{organizationID}/audit/privilege-alert-settings",
+		pathArgs: []string{organizationID},
+		body:     params,
+	}, opts)
 }
 
 // AnomalySettings returns the anomaly-detection settings.
@@ -332,7 +369,22 @@ type AuditAnomaly struct {
 	ResourceType string               `json:"resource_type,omitempty"`
 	IP           string               `json:"ip,omitempty"`
 	EventAt      time.Time            `json:"event_at,omitzero"`
+	// A detector's evidence, also on its audit event: for grant_spike, scope, subject, grants, threshold,
+	// usual_per_hour, window_start, window_end and event_ids; for the dormant-admin alerts, last_active_at,
+	// inactive_days and the sign-in events.
+	Details map[string]any `json:"details,omitempty"`
+	// How it was resolved; empty while open.
+	Resolution AuditAnomalyResolution `json:"resolution,omitempty"`
 }
+
+// AuditAnomalyResolution is a string enumeration used by AuditAnomaly.Resolution.
+type AuditAnomalyResolution string
+
+// Values of AuditAnomalyResolution. The server may add values; handle an unknown one gracefully.
+const (
+	AuditAnomalyResolutionReviewed  AuditAnomalyResolution = "reviewed"
+	AuditAnomalyResolutionSuspended AuditAnomalyResolution = "suspended"
+)
 
 // AuditAnomalyReason is a string enumeration used by AuditAnomaly.Reasons.
 type AuditAnomalyReason string
@@ -342,6 +394,12 @@ const (
 	AuditAnomalyReasonNewActionType AuditAnomalyReason = "new_action_type"
 	AuditAnomalyReasonUnusualHour   AuditAnomalyReason = "unusual_hour"
 	AuditAnomalyReasonNewIP         AuditAnomalyReason = "new_ip"
+	// An administrator unused for the organization's days.
+	AuditAnomalyReasonDormantAdmin AuditAnomalyReason = "dormant_admin"
+	// An account reported unused signed in again.
+	AuditAnomalyReasonAdminReactivated AuditAnomalyReason = "admin_reactivated"
+	// Unusually many grants in an hour.
+	AuditAnomalyReasonGrantSpike AuditAnomalyReason = "grant_spike"
 )
 
 // AuditAnomalySummary is the result of AuditService.AnomalySummary.
@@ -369,4 +427,66 @@ type AuditAnomalySettings struct {
 	ScoreThreshold float64 `json:"score_threshold"`
 	// Cold-start guard — an actor needs this many historical events before anything is flagged for them.
 	MinBaselineEvents int `json:"min_baseline_events"`
+}
+
+// AnomalySuspension is the result of AuditService.SuspendFromAnomaly.
+type AnomalySuspension struct {
+	UserID string `json:"user_id"`
+	// False when the account already was suspended.
+	Suspended  bool                   `json:"suspended"`
+	Resolution AuditAnomalyResolution `json:"resolution"`
+}
+
+// DormantAdminAlertSettings turn on the alerts on an administrator unused for Days, and on its return.
+type DormantAdminAlertSettings struct {
+	Enabled bool `json:"enabled"`
+	// 14 to 365; 60 by default.
+	Days int `json:"days"`
+}
+
+// GrantSpikeAlertSettings turn on the alerts on unusually many grants in an hour.
+type GrantSpikeAlertSettings struct {
+	Enabled bool `json:"enabled"`
+	// 3 to 1000: never alert on fewer grants in an hour; 10 by default.
+	MinGrants int `json:"min_grants"`
+}
+
+// PrivilegeAlertRecipients are who the alerts are emailed to; the account an alert is about never is.
+type PrivilegeAlertRecipients struct {
+	// The organization's active owners.
+	Owners bool `json:"owners"`
+	// Up to 20 active members, by id.
+	UserIDs []string `json:"user_ids"`
+	// Up to 5 other bare addresses.
+	Emails []string `json:"emails"`
+}
+
+// PrivilegeAlertSettings is the result of AuditService.PrivilegeAlertSettings.
+type PrivilegeAlertSettings struct {
+	OrganizationID string                    `json:"organization_id,omitempty"`
+	DormantAdmins  DormantAdminAlertSettings `json:"dormant_admins"`
+	GrantSpikes    GrantSpikeAlertSettings   `json:"grant_spikes"`
+	Recipients     PrivilegeAlertRecipients  `json:"recipients"`
+	// When they were last saved; nil for the defaults.
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+// UpdatePrivilegeAlertSettingsParams is the request body of AuditService.UpdatePrivilegeAlertSettings.
+// Every part is sent in full; nil lists are sent as empty.
+type UpdatePrivilegeAlertSettingsParams struct {
+	DormantAdmins DormantAdminAlertSettings `json:"dormant_admins"`
+	GrantSpikes   GrantSpikeAlertSettings   `json:"grant_spikes"`
+	Recipients    PrivilegeAlertRecipients  `json:"recipients"`
+}
+
+// MarshalJSON sends nil recipient lists as empty ones, which the API requires.
+func (p UpdatePrivilegeAlertSettingsParams) MarshalJSON() ([]byte, error) {
+	type plain UpdatePrivilegeAlertSettingsParams
+	if p.Recipients.UserIDs == nil {
+		p.Recipients.UserIDs = []string{}
+	}
+	if p.Recipients.Emails == nil {
+		p.Recipients.Emails = []string{}
+	}
+	return json.Marshal(plain(p))
 }

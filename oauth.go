@@ -508,6 +508,7 @@ type ProviderMetadata struct {
 	BackchannelAuthenticationEndpoint         string   `json:"backchannel_authentication_endpoint,omitempty"`
 	UserinfoEndpoint                          string   `json:"userinfo_endpoint,omitempty"`
 	JWKSURI                                   string   `json:"jwks_uri"`
+	PQJWKSURI                                 string   `json:"pq_jwks_uri,omitempty"` // every key, ML-DSA too; see jwt.WithPostQuantum
 	RevocationEndpoint                        string   `json:"revocation_endpoint,omitempty"`
 	IntrospectionEndpoint                     string   `json:"introspection_endpoint,omitempty"`
 	EndSessionEndpoint                        string   `json:"end_session_endpoint,omitempty"`

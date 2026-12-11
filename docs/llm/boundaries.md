@@ -48,7 +48,7 @@ pre-signup checkout). The README lists them.
 | Credential → wire | `auth.go`, `transport.go` — https only outside loopback; never logged or in errors |
 | Retry → side effects | `retryPlan` in `transport.go` |
 | Webhook body → event | `webhook/webhook.go` — HMAC over timestamp and body, constant time, tolerance |
-| Token → claims | `jwt/` — ES256 only, `kid`, issuer and audience required |
+| Token → claims | `jwt/` — ES256 or ML-DSA-65/87 in its key's own algorithm, `kid`, issuer and audience required |
 
 **This SDK is not a trust boundary.** It runs in the caller's process with the caller's
 credentials. It can only avoid weakening what the server enforces.

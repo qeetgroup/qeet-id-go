@@ -2,7 +2,8 @@
 // Qeet ID publishes, so a resource server can authenticate requests without a
 // call to Qeet ID per request.
 //
-// Qeet ID signs access tokens with ES256 and names the key in the kid header.
+// Qeet ID signs access tokens with ES256, or ML-DSA-65/87 for an application
+// that chose it (see WithPostQuantum), and names the key in the kid header.
 // A Verifier fetches the public keys from the JWKS endpoint, caches them,
 // fetches them again when a token names a key it has not seen (a key
 // rotation), and checks the signature, the expiry, the issuer and the
@@ -60,9 +61,19 @@ const (
 	// make the verifier hammer the JWKS endpoint.
 	DefaultMinRefreshInterval = time.Minute
 
+	// DefaultPQJWKSURL is the key set that also holds the ML-DSA keys (pq_jwks_uri).
+	DefaultPQJWKSURL = "https://api.id.qeet.in/.well-known/jwks-pq.json"
+
 	maxTokenBytes = 16 << 10
 	algES256      = "ES256"
+	algMLDSA65    = "ML-DSA-65"
+	algMLDSA87    = "ML-DSA-87"
 )
+
+// signatureBytes is each accepted algorithm's signature length.
+var signatureBytes = map[string]int{algES256: 64, algMLDSA65: 3309, algMLDSA87: 4627}
+
+func isMLDSA(alg string) bool { return alg == algMLDSA65 || alg == algMLDSA87 }
 
 // Errors returned by Verify. Every problem with the token itself matches
 // ErrInvalidToken; failing to obtain the signing keys matches
@@ -72,8 +83,9 @@ var (
 	ErrInvalidToken = errors.New("jwt: invalid token")
 	// ErrMalformed reports a token that is not a well-formed JWS compact JWT.
 	ErrMalformed = fmt.Errorf("%w: malformed", ErrInvalidToken)
-	// ErrUnsupportedAlgorithm reports an alg other than ES256, including
-	// "none" and HMAC algorithms.
+	// ErrUnsupportedAlgorithm reports an alg other than ES256, ML-DSA-65 and
+	// ML-DSA-87, including "none" and HMAC algorithms; an alg other than its
+	// key's; or ML-DSA on a Go release without crypto/mldsa (before 1.27).
 	ErrUnsupportedAlgorithm = fmt.Errorf("%w: unsupported algorithm", ErrInvalidToken)
 	// ErrUnknownKey reports a kid that is missing or not among the published
 	// keys, even after fetching them again.
@@ -113,12 +125,13 @@ type optionFunc func(*config)
 func (f optionFunc) apply(c *config) { f(c) }
 
 type config struct {
-	jwksURL    string
-	hc         *http.Client
-	leeway     time.Duration
-	now        func() time.Time
-	cacheTTL   time.Duration
-	minRefresh time.Duration
+	jwksURL     string
+	postQuantum bool
+	hc          *http.Client
+	leeway      time.Duration
+	now         func() time.Time
+	cacheTTL    time.Duration
+	minRefresh  time.Duration
 }
 
 // WithJWKSURL sets where the verifier fetches the signing keys (default
@@ -126,6 +139,14 @@ type config struct {
 // use https, or http on a loopback host.
 func WithJWKSURL(u string) Option {
 	return optionFunc(func(c *config) { c.jwksURL = u })
+}
+
+// WithPostQuantum makes the verifier read the key set that holds the ML-DSA
+// keys too (DefaultPQJWKSURL, unless WithJWKSURL names another), so it accepts
+// the tokens of applications signed with ML-DSA-65 or ML-DSA-87 (FIPS 204,
+// RFC 9964) as well as ES256 ones. ML-DSA needs Go 1.27 or later.
+func WithPostQuantum() Option {
+	return optionFunc(func(c *config) { c.postQuantum = true })
 }
 
 // WithHTTPClient sets the HTTP client used to fetch the signing keys. The
@@ -182,7 +203,6 @@ func NewVerifier(issuer, audience string, opts ...Option) (*Verifier, error) {
 		return nil, errors.New("jwt: NewVerifier: the issuer and audience are required")
 	}
 	cfg := config{
-		jwksURL:    DefaultJWKSURL,
 		hc:         &http.Client{Timeout: 10 * time.Second},
 		leeway:     DefaultLeeway,
 		now:        time.Now,
@@ -192,6 +212,12 @@ func NewVerifier(issuer, audience string, opts ...Option) (*Verifier, error) {
 	for _, o := range opts {
 		if o != nil {
 			o.apply(&cfg)
+		}
+	}
+	if cfg.jwksURL == "" {
+		cfg.jwksURL = DefaultJWKSURL
+		if cfg.postQuantum {
+			cfg.jwksURL = DefaultPQJWKSURL
 		}
 	}
 	if err := checkJWKSURL(cfg.jwksURL); err != nil {
@@ -233,7 +259,8 @@ func (v *Verifier) Verify(ctx context.Context, token string) (*Claims, error) {
 	if err := decodeSegment(headerB64, &header); err != nil {
 		return nil, err
 	}
-	if header.Alg != algES256 {
+	wantSig, ok := signatureBytes[header.Alg]
+	if !ok {
 		return nil, ErrUnsupportedAlgorithm
 	}
 	if len(header.Crit) > 0 {
@@ -244,19 +271,17 @@ func (v *Verifier) Verify(ctx context.Context, token string) (*Claims, error) {
 	}
 
 	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
-	if err != nil || len(sig) != 64 {
+	if err != nil || len(sig) != wantSig {
 		return nil, ErrInvalidSignature
 	}
 	key, err := v.keys.get(ctx, header.Kid)
 	if err != nil {
 		return nil, err
 	}
-	digest := sha256.Sum256([]byte(headerB64 + "." + payloadB64))
-	der, err := asn1.Marshal(struct{ R, S *big.Int }{
-		R: new(big.Int).SetBytes(sig[:32]),
-		S: new(big.Int).SetBytes(sig[32:]),
-	})
-	if err != nil || !ecdsa.VerifyASN1(key, digest[:], der) {
+	if key.alg != header.Alg {
+		return nil, fmt.Errorf("%w: the token's alg is not its key's", ErrUnsupportedAlgorithm)
+	}
+	if !key.verify([]byte(headerB64+"."+payloadB64), sig) {
 		return nil, ErrInvalidSignature
 	}
 
@@ -276,6 +301,16 @@ func (v *Verifier) Verify(ctx context.Context, token string) (*Claims, error) {
 		return nil, ErrAudienceMismatch
 	}
 	return claims, nil
+}
+
+// verifyES256 checks a raw r||s ES256 signature over input.
+func verifyES256(key *ecdsa.PublicKey, input, sig []byte) bool {
+	digest := sha256.Sum256(input)
+	der, err := asn1.Marshal(struct{ R, S *big.Int }{
+		R: new(big.Int).SetBytes(sig[:32]),
+		S: new(big.Int).SetBytes(sig[32:]),
+	})
+	return err == nil && ecdsa.VerifyASN1(key, digest[:], der)
 }
 
 func decodeSegment(seg string, v any) error {

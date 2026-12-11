@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Sign-in by phone.** `AuthPolicy.PhoneSignIn` and `AuthPolicy.UpdatePhoneSignIn` read and replace an
+  organization's sign-in by SMS or WhatsApp: on or off, its channels and countries (`PhoneSignInSettings`).
+- `StartPhoneVerificationParams.Channel` sends the code by `"sms"` or `"whatsapp"`; second-factor types
+  include `"whatsapp"`.
+
 ## [0.2.0] — 2026-11-21
 
 Follows the Qeet ID API as it is now: organization names throughout, and

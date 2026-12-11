@@ -402,6 +402,14 @@ var routeCases = []routeCase{
 		_, err := c.AuthPolicy.Update(ctx, "organizationID-1", AuthPolicy{})
 		return err
 	}},
+	{name: "AuthPolicy.PhoneSignIn", method: "GET", path: "/v1/organizations/organizationID-1/phone-sign-in", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.AuthPolicy.PhoneSignIn(ctx, "organizationID-1")
+		return err
+	}},
+	{name: "AuthPolicy.UpdatePhoneSignIn", method: "PUT", path: "/v1/organizations/organizationID-1/phone-sign-in", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.AuthPolicy.UpdatePhoneSignIn(ctx, "organizationID-1", PhoneSignInSettings{})
+		return err
+	}},
 	{name: "AuthPolicy.Usage", method: "GET", path: "/v1/organizations/organizationID-1/auth-policy/usage", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
 		_, err := c.AuthPolicy.Usage(ctx, "organizationID-1")
 		return err

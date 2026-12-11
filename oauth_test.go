@@ -291,6 +291,39 @@ func TestIntrospect(t *testing.T) {
 	}
 }
 
+// TestIntrospectExplainsADelegationChain checks explain=true is sent and the chain and explanation decode.
+func TestIntrospectExplainsADelegationChain(t *testing.T) {
+	f := &fakeAPI{answers: []func(*http.Request) *http.Response{
+		answer(http.StatusOK, `{"active":true,"sub":"u1","scope":"files.read","client_id":"planner","exchange_depth":2,
+			"act":{"sub":"agent-b","actor_type":"agent","agent_id":"agent-b","act":{"sub":"agent-a","actor_type":"agent","agent_id":"agent-a"}},
+			"delegation":{"token_id":"t2","subject":{"sub":"u1","actor_type":"user"},
+				"chain":[{"sub":"agent-a","actor_type":"agent","agent_id":"agent-a"},{"sub":"agent-b","actor_type":"agent","agent_id":"agent-b"}],
+				"scope":["files.read"],"depth":2,"max_depth":2,"complete":true,
+				"hops":[{"depth":2,"grant":"urn:ietf:params:oauth:grant-type:token-exchange","token_id":"t2","parent_token_id":"t1","client_id":"planner",
+					"actor":{"sub":"agent-b","actor_type":"agent","agent_id":"agent-b"},"scopes_held":["files.read","files.write"],"scopes_granted":["files.read"],
+					"scopes_removed":[{"scope":"files.write","reason":"actor_lacks"}],"exchanged_at":"2027-01-19T10:00:05Z","expires_at":"2027-01-19T10:10:00Z"}],
+				"summary":"agent agent-a, then agent agent-b acts for user u1 with files.read, 2 of at most 2 exchanges deep.",
+				"trace":["subject: user u1","depth 2 of at most 2"]}}`),
+	}}
+	c := newFakeClient(t, f)
+	in, err := c.OAuth.Introspect(context.Background(), IntrospectParams{ClientID: "planner", ClientSecret: "s", Token: "eyJ", Explain: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if form, _ := url.ParseQuery(f.calls()[0].body); form.Get("explain") != "true" {
+		t.Errorf("explain = %q, want true", form.Get("explain"))
+	}
+	chain := in.Chain()
+	if in.ExchangeDepth != 2 || len(chain) != 2 || chain[0].AgentID != "agent-a" || chain[1].Subject != "agent-b" {
+		t.Errorf("chain = %+v", chain)
+	}
+	d := in.Delegation
+	if d == nil || d.Depth != 2 || !d.Complete || len(d.Hops) != 1 || d.Hops[0].ScopesRemoved[0] != (ScopeRemoval{"files.write", ScopeReasonActorLacks}) ||
+		d.Hops[0].Actor.ActorType != ActorTypeAgent || d.Summary == "" {
+		t.Errorf("delegation = %+v", d)
+	}
+}
+
 func TestUserInfoSendsThePersonsToken(t *testing.T) {
 	f := &fakeAPI{answers: []func(*http.Request) *http.Response{answer(http.StatusOK, `{"sub":"u1","email":"ada@example.com","email_verified":true}`)}}
 	c := newFakeClient(t, f)

@@ -19,7 +19,7 @@
 
 | | |
 |:--|:--|
-| 🧭 **48 services** | One client with a service per area of the API — `client.Users`, `client.Roles`, `client.Webhooks`, `client.SAMLConnections` and more — about 330 operations in all |
+| 🧭 **49 services** | One client with a service per area of the API — `client.Users`, `client.Roles`, `client.Webhooks`, `client.SAMLConnections` and more — about 330 operations in all |
 | 🔐 **Three ways to authenticate** | An API key, a service principal with client credentials (tokens cached and renewed for you), or any bearer token source |
 | 🚨 **Typed errors** | `*APIError` with the server's code, message and request ID, `*OAuthError` for token endpoints, and sentinels for `errors.Is` |
 | 🔁 **Safe retries** | Exponential backoff with jitter, `Retry-After`, idempotency keys; never a retry that could apply a write twice |
@@ -155,7 +155,7 @@ qeetid.WithTokenSource(qeetid.TokenSourceFunc(func(context.Context) (string, err
 | 👥 **Organizations and people** | `Organizations` · `Users` · `Groups` · `Invitations` · `Domains` · `Branding` |
 | 🛡️ **Access control** | `Roles` · `Permissions` · `ABACPolicies` · `Relationships` · `AuthZEN` |
 | 🔏 **Sign-in and security** | `AuthPolicy` · `SecurityPolicy` · `IPRules` · `Threats` |
-| 🌐 **Applications and federation** | `OAuth` · `OIDCClients` · `OAuthResources` · `OAuthGrants` · `DeviceAuthorizations` · `SigningKeys` · `ServicePrincipals` · `SocialProviders` · `SAMLConnections` · `SAMLServiceProviders` · `OIDCConnections` · `LDAP` · `Directory` · `SCIM` · `AdminPortalLinks` |
+| 🌐 **Applications and federation** | `OAuth` · `OIDCClients` · `OAuthResources` · `OAuthGrants` · `OAuthDelegation` · `DeviceAuthorizations` · `SigningKeys` · `ServicePrincipals` · `SocialProviders` · `SAMLConnections` · `SAMLServiceProviders` · `OIDCConnections` · `LDAP` · `Directory` · `SCIM` · `AdminPortalLinks` |
 | 🛠️ **Developer** | `APIKeys` · `Agents` · `Credentials` · `AuthHooks` · `Webhooks` · `Secrets` · `TokenVault` |
 | 📊 **Operations** | `Audit` · `Analytics` · `Compliance` · `Retention` · `GDPR` · `LogSinks` · `RateLimits` · `EmailTemplates` · `EmailDelivery` · `Billing` · `Entitlements` |
 
@@ -367,6 +367,59 @@ fmt.Println(tok.ExpiresIn, tok.Expiry())
 | `AuthorizeDevice` · `AuthorizeBackchannel` | `POST /v1/oauth/device_authorization` · `POST /v1/oauth/bc-authorize` |
 | `Introspect` · `Revoke` | `POST /oauth/introspect` · `POST /oauth/revoke` |
 | `UserInfo` · `Discover` | `GET /v1/oauth/userinfo` · `GET /.well-known/openid-configuration` |
+
+### 🤖 Agents acting for people: delegation chains
+
+`ExchangeToken` with an `ActorToken` hands a person's work to an AI agent (RFC 8693). The issued token keeps the
+person as its subject and names the agent in `act`; when the agent hands the work on, the sub-agent goes outermost
+and the agent nests beneath it. Scopes only ever narrow: the person's, what the agent holds, and the organization's
+list. A planner agent delegating to a writer agent:
+
+```go
+// The planner acts for Ada: her token, the planner's own token (client credentials) as the actor.
+forPlanner, err := client.OAuth.ExchangeToken(ctx, qeetid.TokenExchangeParams{
+	ClientID: appID, ClientSecret: appSecret,
+	SubjectToken: adasToken, ActorToken: plannerToken,
+	Resource: "https://files.example.com/mcp",
+})
+// The planner hands one task to the writer: the chain grows to Ada → planner → writer.
+forWriter, err := client.OAuth.ExchangeToken(ctx, qeetid.TokenExchangeParams{
+	ClientID: appID, ClientSecret: appSecret,
+	SubjectToken: forPlanner.AccessToken, ActorToken: writerToken, Scope: "files.read",
+})
+```
+
+An MCP server or API reads the chain from the verified token, or asks introspection to explain it:
+
+```go
+claims, _ := jwt.ClaimsFromContext(r.Context())
+for _, a := range claims.Chain() { // the planner first, then the writer
+	log.Printf("%s %s acts for %s", a.ActorType, a.Subject, claims.Subject)
+}
+
+in, _ := client.OAuth.Introspect(ctx, qeetid.IntrospectParams{ClientID: id, ClientSecret: secret, Token: tok, Explain: true})
+fmt.Println(in.Delegation.Summary) // "agent …, then agent … acts for user … with files.read, 2 of at most 2 exchanges deep."
+for _, line := range in.Delegation.Trace {
+	fmt.Println(line) // each hop: the application, the actor, the scopes granted and removed, and why
+}
+```
+
+Introspection answers `Active: false` as soon as any agent in the chain is suspended or stopped by the kill switch.
+`client.OAuthDelegation` sets the organization's ceilings and explains a token from its audit event:
+
+```go
+_, err = client.OAuthDelegation.SetPolicy(ctx, orgID, qeetid.SetDelegationPolicyParams{
+	MaxDepth: 2,                                    // person → agent → sub-agent, no deeper
+	Scopes:   []string{"files.read", "mail.draft"}, // the only scopes agents may be given
+	MayAct:   &qeetid.MayAct{ActorTypes: []string{qeetid.ActorTypeAgent}, AgentsActFor: qeetid.AgentsActForSponsor},
+})
+explained, err := client.OAuthDelegation.Explain(ctx, orgID, tokenIDFromAuditEvent)
+```
+
+| Method | Endpoint |
+|:--|:--|
+| `OAuthDelegation.GetPolicy` · `SetPolicy` | `GET` · `PUT /v1/organizations/{organizationID}/oidc/delegation-policy` |
+| `OAuthDelegation.Explain` | `GET /v1/organizations/{organizationID}/oidc/delegations/{tokenID}` |
 
 ## 🧪 Examples
 

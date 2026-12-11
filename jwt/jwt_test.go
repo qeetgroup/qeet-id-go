@@ -206,6 +206,41 @@ func TestServiceAndDelegatedTokens(t *testing.T) {
 	}
 }
 
+// TestDelegationChain checks a person → agent → sub-agent token reads as a chain, first actor first.
+func TestDelegationChain(t *testing.T) {
+	s := newSigner(t, "kid-1")
+	js := newJWKSServer(t, s)
+	clk := &clock{now: time.Now()}
+	v := newTestVerifier(t, js, clk)
+
+	claims := accessClaims(clk.Now())
+	claims["exchange_depth"] = 2
+	claims["act"] = map[string]any{"sub": "agent-b", "actor_type": "agent", "agent_id": "agent-b",
+		"act": map[string]any{"sub": "agent-a", "actor_type": "agent", "agent_id": "agent-a"}}
+	c, err := v.Verify(context.Background(), s.sign(t, nil, claims))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain := c.Chain()
+	if !c.Delegated() || len(chain) != 2 || chain[0].Subject != "agent-a" || chain[1].Subject != "agent-b" ||
+		chain[1].ActorType != "agent" || chain[0].Act != nil {
+		t.Fatalf("chain = %+v", chain)
+	}
+	if c.Actor.Act == nil || c.Actor.Act.AgentID != "agent-a" {
+		t.Errorf("nested act = %+v", c.Actor)
+	}
+	if !c.ActsFor("agent-a") || !c.ActsFor("agent-b") || c.ActsFor("agent-c") {
+		t.Error("ActsFor doesn't match the chain")
+	}
+	own, err := v.Verify(context.Background(), s.sign(t, nil, accessClaims(clk.Now())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if own.Delegated() || own.Chain() != nil || own.ActsFor("") {
+		t.Errorf("a person's own token reads as delegated: %+v", own)
+	}
+}
+
 func TestVerifyRefusals(t *testing.T) {
 	s := newSigner(t, "kid-1")
 	other := newSigner(t, "kid-1") // same kid, different key: a forgery

@@ -457,3 +457,319 @@ func TestMiddleware(t *testing.T) {
 		t.Errorf("keys down: %d, want 503", w.Code)
 	}
 }
+
+// issuerServer is a fake Qeet ID: discovery, jwks.json with the EC keys and,
+// with post-quantum on, jwks-pq.json with every key and pq_jwks_uri.
+type issuerServer struct {
+	*httptest.Server
+	mu           sync.Mutex
+	keys         []map[string]string
+	pqOn         bool
+	issuer       string // the discovery document's issuer; default the server's URL
+	pqURL        string // the discovery document's pq_jwks_uri; default the server's
+	cacheControl string // the key sets' Cache-Control
+	down         map[string]bool
+	fetches      map[string]int
+}
+
+const (
+	pathDiscovery = "/.well-known/openid-configuration"
+	pathJWKS      = "/.well-known/jwks.json"
+	pathPQJWKS    = "/.well-known/jwks-pq.json"
+)
+
+func newIssuerServer(t *testing.T, pqOn bool, keys ...map[string]string) *issuerServer {
+	t.Helper()
+	is := &issuerServer{keys: keys, pqOn: pqOn, cacheControl: "max-age=3600", down: map[string]bool{}, fetches: map[string]int{}}
+	is.Server = httptest.NewServer(http.HandlerFunc(is.serve))
+	t.Cleanup(is.Close)
+	return is
+}
+
+func (is *issuerServer) serve(w http.ResponseWriter, r *http.Request) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	is.fetches[r.URL.Path]++
+	if is.down[r.URL.Path] {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var body any
+	switch r.URL.Path {
+	case pathDiscovery:
+		doc := map[string]any{"issuer": is.URL, "jwks_uri": is.URL + pathJWKS}
+		if is.issuer != "" {
+			doc["issuer"] = is.issuer
+		}
+		if is.pqOn {
+			doc["pq_jwks_uri"] = is.URL + pathPQJWKS
+			if is.pqURL != "" {
+				doc["pq_jwks_uri"] = is.pqURL
+			}
+		}
+		body = doc
+	case pathJWKS:
+		keys := []map[string]string{}
+		for _, k := range is.keys {
+			if k["kty"] != "AKP" {
+				keys = append(keys, k)
+			}
+		}
+		body = map[string]any{"keys": keys}
+	case pathPQJWKS:
+		if !is.pqOn {
+			http.NotFound(w, r)
+			return
+		}
+		body = map[string]any{"keys": is.keys}
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if r.URL.Path != pathDiscovery && is.cacheControl != "" {
+		w.Header().Set("Cache-Control", is.cacheControl)
+	}
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func (is *issuerServer) publish(keys ...map[string]string) {
+	is.mu.Lock()
+	is.keys = keys
+	is.mu.Unlock()
+}
+
+func (is *issuerServer) setPQ(on bool) {
+	is.mu.Lock()
+	is.pqOn = on
+	is.mu.Unlock()
+}
+
+func (is *issuerServer) setDown(path string, down bool) {
+	is.mu.Lock()
+	is.down[path] = down
+	is.mu.Unlock()
+}
+
+func (is *issuerServer) fetched(path string) int {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	return is.fetches[path]
+}
+
+// issuerClaims are accessClaims issued by the fake issuer.
+func (is *issuerServer) claims(now time.Time) map[string]any {
+	c := accessClaims(now)
+	c["iss"] = is.URL
+	return c
+}
+
+func newPQTestVerifier(t *testing.T, is *issuerServer, clk *clock, opts ...Option) *Verifier {
+	t.Helper()
+	base := []Option{WithPostQuantum(), WithClock(clk.Now)}
+	v, err := NewVerifier(is.URL, testAudience, append(base, opts...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestPostQuantumReadsTheIssuersDiscovery(t *testing.T) {
+	v, err := NewVerifier("https://api.id.qeet.in/", testAudience, WithPostQuantum())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.keys.discoveryURL != "https://api.id.qeet.in/.well-known/openid-configuration" || v.keys.jwksURL != "" {
+		t.Errorf("discovery %q, jwks %q", v.keys.discoveryURL, v.keys.jwksURL)
+	}
+	plain, err := NewVerifier(testIssuer, testAudience)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.keys.discoveryURL != "" || plain.keys.jwksURL != DefaultJWKSURL {
+		t.Errorf("without post-quantum: discovery %q, jwks %q", plain.keys.discoveryURL, plain.keys.jwksURL)
+	}
+	for _, issuer := range []string{testIssuer, "http://id.example.com", "ftp://id.example.com"} {
+		if _, err := NewVerifier(issuer, testAudience, WithPostQuantum()); err == nil {
+			t.Errorf("issuer %q accepted with WithPostQuantum", issuer)
+		}
+	}
+}
+
+func TestPostQuantumOffVerifiesES256Alone(t *testing.T) {
+	s := newSigner(t, "ec")
+	is := newIssuerServer(t, false, s.jwk())
+	clk := &clock{now: time.Now()}
+	v := newPQTestVerifier(t, is, clk)
+	for range 3 {
+		if _, err := v.Verify(context.Background(), s.sign(t, nil, is.claims(clk.Now()))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d, j, pq := is.fetched(pathDiscovery), is.fetched(pathJWKS), is.fetched(pathPQJWKS); d != 1 || j != 1 || pq != 0 {
+		t.Errorf("fetches: discovery %d, jwks %d, jwks-pq %d; want 1, 1, 0", d, j, pq)
+	}
+}
+
+func TestPostQuantumWithJWKSURL(t *testing.T) {
+	s := newSigner(t, "ec")
+	is := newIssuerServer(t, false, s.jwk())
+	js := newJWKSServer(t, s)
+	clk := &clock{now: time.Now()}
+	v := newPQTestVerifier(t, is, clk, WithJWKSURL(js.URL+pathJWKS))
+	if _, err := v.Verify(context.Background(), s.sign(t, nil, is.claims(clk.Now()))); err != nil {
+		t.Fatal(err)
+	}
+	if is.fetched(pathJWKS) != 0 || js.fetches.Load() != 1 || is.fetched(pathDiscovery) != 1 {
+		t.Errorf("read jwks_uri %d times and WithJWKSURL %d times", is.fetched(pathJWKS), js.fetches.Load())
+	}
+}
+
+func TestDiscoveryMustNameTheIssuer(t *testing.T) {
+	s := newSigner(t, "ec")
+	is := newIssuerServer(t, true, s.jwk())
+	is.issuer = "https://evil.example"
+	clk := &clock{now: time.Now()}
+	v := newPQTestVerifier(t, is, clk)
+	_, err := v.Verify(context.Background(), s.sign(t, nil, is.claims(clk.Now())))
+	if !errors.Is(err, ErrKeysUnavailable) || errors.Is(err, ErrInvalidToken) {
+		t.Fatalf("err = %v, want ErrKeysUnavailable", err)
+	}
+	if is.fetched(pathJWKS) != 0 || is.fetched(pathPQJWKS) != 0 {
+		t.Error("read a key set named by another issuer's discovery document")
+	}
+}
+
+func TestDiscoveryKeySetsMustUseHTTPS(t *testing.T) {
+	s := newSigner(t, "ec")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": "http://" + r.Host, "jwks_uri": "http://keys.example.com/jwks.json"})
+	}))
+	t.Cleanup(srv.Close)
+	clk := &clock{now: time.Now()}
+	v, err := NewVerifier(srv.URL, testAudience, WithPostQuantum(), WithClock(clk.Now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := accessClaims(clk.Now())
+	c["iss"] = srv.URL
+	if _, err := v.Verify(context.Background(), s.sign(t, nil, c)); !errors.Is(err, ErrKeysUnavailable) {
+		t.Fatalf("err = %v, want ErrKeysUnavailable", err)
+	}
+}
+
+func TestKeyCacheWindow(t *testing.T) {
+	s := newSigner(t, "kid-1")
+	js := newJWKSServer(t, s) // sends no Cache-Control
+	clk := &clock{now: time.Now()}
+	ctx := context.Background()
+	v := newTestVerifier(t, js, clk)
+	verify := func() error { _, err := v.Verify(ctx, s.sign(t, nil, accessClaims(clk.Now()))); return err }
+	if err := verify(); err != nil {
+		t.Fatal(err)
+	}
+	clk.add(DefaultKeyCacheTTL - time.Second)
+	if err := verify(); err != nil || js.fetches.Load() != 1 {
+		t.Fatalf("within the TTL: %v, %d fetches, want 1", err, js.fetches.Load())
+	}
+	clk.add(time.Second)
+	if err := verify(); err != nil || js.fetches.Load() != 2 {
+		t.Fatalf("at the TTL: %v, %d fetches, want 2", err, js.fetches.Load())
+	}
+
+	// Through an outage the cached keys serve until an hour after the last fetch.
+	js.down.Store(true)
+	clk.add(MaxKeyCacheTTL - time.Second)
+	if err := verify(); err != nil {
+		t.Fatalf("stale keys within the hour: %v", err)
+	}
+	clk.add(time.Minute)
+	if err := verify(); !errors.Is(err, ErrKeysUnavailable) {
+		t.Fatalf("keys past the hour: %v, want ErrKeysUnavailable", err)
+	}
+	js.down.Store(false)
+	clk.add(DefaultMinRefreshInterval)
+	if err := verify(); err != nil {
+		t.Fatalf("after the outage: %v", err)
+	}
+}
+
+func TestCacheTTLFollowsMaxAge(t *testing.T) {
+	for _, c := range []struct {
+		cacheControl string
+		limit        time.Duration
+		want         time.Duration
+	}{
+		{"", 0, DefaultKeyCacheTTL},
+		{"max-age=3600", 0, time.Hour},
+		{"public, max-age=120", 0, 2 * time.Minute},
+		{"MAX-AGE=0", 0, MinKeyCacheTTL},
+		{"max-age=5", 0, MinKeyCacheTTL},
+		{"no-store", 0, MinKeyCacheTTL},
+		{"no-cache, max-age=600", 0, MinKeyCacheTTL},
+		{"max-age=600, no-store", 0, MinKeyCacheTTL},
+		{"max-age=86400", 0, MaxKeyCacheTTL},
+		{"max-age=99999999999999999999", 0, DefaultKeyCacheTTL},
+		{"max-age=-5", 0, DefaultKeyCacheTTL},
+		{"max-age=3600", 10 * time.Minute, 10 * time.Minute},
+		{"max-age=60", 10 * time.Minute, time.Minute},
+		{"", 10 * time.Minute, 10 * time.Minute},
+		{"", time.Second, MinKeyCacheTTL},
+	} {
+		h := http.Header{}
+		if c.cacheControl != "" {
+			h.Set("Cache-Control", c.cacheControl)
+		}
+		k := &keySet{ttlLimit: c.limit}
+		if got := k.cacheTTL(h); got != c.want {
+			t.Errorf("%q with limit %v: %v, want %v", c.cacheControl, c.limit, got, c.want)
+		}
+	}
+	if v, _ := NewVerifier(testIssuer, testAudience, WithKeyCacheTTL(24*time.Hour)); v.keys.ttlLimit != MaxKeyCacheTTL {
+		t.Errorf("WithKeyCacheTTL(24h) kept %v, want %v", v.keys.ttlLimit, MaxKeyCacheTTL)
+	}
+}
+
+func TestKeySetsAreCachedForTheirMaxAge(t *testing.T) {
+	s := newSigner(t, "ec")
+	is := newIssuerServer(t, false, s.jwk())
+	is.cacheControl = "max-age=120"
+	clk := &clock{now: time.Now()}
+	v := newPQTestVerifier(t, is, clk)
+	verify := func() error {
+		_, err := v.Verify(context.Background(), s.sign(t, nil, is.claims(clk.Now())))
+		return err
+	}
+	if err := verify(); err != nil {
+		t.Fatal(err)
+	}
+	clk.add(2*time.Minute - time.Second)
+	if err := verify(); err != nil || is.fetched(pathJWKS) != 1 {
+		t.Fatalf("within max-age: %v, %d fetches, want 1", err, is.fetched(pathJWKS))
+	}
+	clk.add(time.Second)
+	if err := verify(); err != nil || is.fetched(pathJWKS) != 2 || is.fetched(pathDiscovery) != 2 {
+		t.Fatalf("at max-age: %v, %d fetches, want 2", err, is.fetched(pathJWKS))
+	}
+}
+
+func TestNoStoreStillCachesThirtySeconds(t *testing.T) {
+	s := newSigner(t, "ec")
+	is := newIssuerServer(t, false, s.jwk())
+	is.cacheControl = "no-store, max-age=0"
+	clk := &clock{now: time.Now()}
+	v := newPQTestVerifier(t, is, clk)
+	for range 20 {
+		if _, err := v.Verify(context.Background(), s.sign(t, nil, is.claims(clk.Now()))); err != nil {
+			t.Fatal(err)
+		}
+		clk.add(time.Second)
+	}
+	if n := is.fetched(pathJWKS); n != 1 {
+		t.Fatalf("20 tokens in 20 s fetched the keys %d times, want 1", n)
+	}
+	clk.add(MinKeyCacheTTL)
+	if _, err := v.Verify(context.Background(), s.sign(t, nil, is.claims(clk.Now()))); err != nil || is.fetched(pathJWKS) != 2 {
+		t.Fatalf("after 30 s: %v, %d fetches, want 2", err, is.fetched(pathJWKS))
+	}
+}

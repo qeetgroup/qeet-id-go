@@ -338,16 +338,21 @@ mux.Handle("GET /invoices", v.Middleware(jwt.RequireScope("invoices.read")(http.
 | | |
 |:--|:--|
 | 🔒 **Strict** | ES256 (and ML-DSA with `WithPostQuantum`), each key only in its own algorithm, a `kid` that names a published key, `exp` and `nbf` with 30 s leeway, issuer and audience both required |
-| 🔄 **Key rotation** | Keys cached for ten minutes and fetched again when a token names a new `kid` — no restart needed |
-| 🧱 **Resilient** | Unknown key IDs trigger at most one fetch a minute; cached keys keep working through an outage of the key endpoint |
+| 🔄 **Key rotation** | Keys cached for the key set's `Cache-Control` max-age (five minutes without one, kept between 30 s and an hour) and fetched again when a token names a new `kid` — no restart needed |
+| 🧱 **Resilient** | Unknown key IDs trigger at most one fetch every 30 s; cached keys keep working through an outage of the key endpoint, until an hour after they were fetched |
 | 🌐 **Middleware** | 401 for a missing or invalid token, 403 for a missing scope, 503 when the keys cannot be fetched |
 
 An application can have its tokens signed with ML-DSA-65 or ML-DSA-87 (FIPS 204, RFC 9964) instead of ES256. Their
-keys are published apart, at the discovery document's `pq_jwks_uri`. Read that key set to verify both kinds:
+keys are published apart, at the discovery document's `pq_jwks_uri`. `WithPostQuantum` verifies both kinds:
 
 ```go
-v, err := jwt.NewVerifier(meta.Issuer, "https://api.example.com", jwt.WithPostQuantum(), jwt.WithJWKSURL(meta.PQJWKSURI))
+v, err := jwt.NewVerifier(meta.Issuer, "https://api.example.com", jwt.WithPostQuantum())
 ```
+
+The verifier reads the issuer's discovery document (`{issuer}/.well-known/openid-configuration`, which must name the
+same issuer), takes the ML-DSA keys only from its `pq_jwks_uri` (https, on the origin of `jwks_uri`) and the ES256 keys
+only from its `jwks_uri`. Where Qeet ID has post-quantum tokens off, there is no `pq_jwks_uri` and the verifier verifies
+ES256 alone. Without `WithPostQuantum`, an ML-DSA token is refused with `ErrUnsupportedAlgorithm`.
 
 ML-DSA needs Go 1.27 or later (`crypto/mldsa`); built with Go 1.26, the verifier refuses ML-DSA tokens with
 `ErrUnsupportedAlgorithm` and still verifies ES256 ones. ML-DSA tokens are about 4.4 KB (ML-DSA-65) or 6.2 KB (ML-DSA-87).

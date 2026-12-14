@@ -8,11 +8,20 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **ML-DSA tokens (post-quantum).** `jwt.WithPostQuantum()` makes a verifier read the key set that holds the
-  ML-DSA keys (`jwt.DefaultPQJWKSURL`, the discovery document's `pq_jwks_uri`, now
-  `ProviderMetadata.PQJWKSURI`) and accept the tokens of applications signed with ML-DSA-65 or ML-DSA-87 (FIPS 204,
-  RFC 9964). Each key verifies only its own algorithm. Needs Go 1.27 or later; with Go 1.26 an ML-DSA token is
-  refused with `ErrUnsupportedAlgorithm`.
+- **ML-DSA tokens (post-quantum).** `jwt.WithPostQuantum()` makes a verifier accept the tokens of applications
+  signed with ML-DSA-65 or ML-DSA-87 (FIPS 204, RFC 9964). It reads the issuer's discovery document, which must name
+  the same issuer, and takes the ML-DSA keys from its `pq_jwks_uri` (now `ProviderMetadata.PQJWKSURI`), which must
+  share the origin of `jwks_uri`; without `pq_jwks_uri` (post-quantum off) it verifies ES256 alone. Each key verifies
+  only its own algorithm. Needs Go 1.27 or later; with Go 1.26 an ML-DSA token is refused with
+  `ErrUnsupportedAlgorithm`.
+
+### Changed
+
+- **Key caching in `jwt`.** Keys are cached for the key set's `Cache-Control` max-age (`DefaultKeyCacheTTL`, now
+  five minutes, without one), kept between `MinKeyCacheTTL` (30 s, also for `no-store`) and `MaxKeyCacheTTL` (one
+  hour); keys stop working an hour after they were fetched, also through an outage of the key endpoint.
+  `WithKeyCacheTTL` is capped at an hour. An unknown `kid` refreshes at most every 30 s
+  (`DefaultMinRefreshInterval`, was a minute).
 
 ## [0.2.0] — 2026-11-21
 

@@ -54,17 +54,22 @@ const (
 	// DefaultLeeway is the clock skew allowed when checking exp and nbf.
 	DefaultLeeway = 30 * time.Second
 	// DefaultKeyCacheTTL is how long fetched keys are used before they are
-	// fetched again.
-	DefaultKeyCacheTTL = 10 * time.Minute
+	// fetched again when the key set sends no Cache-Control max-age.
+	DefaultKeyCacheTTL = 5 * time.Minute
+	// MinKeyCacheTTL is the shortest keys are cached, even when the key set
+	// sends max-age=0 or no-store.
+	MinKeyCacheTTL = 30 * time.Second
+	// MaxKeyCacheTTL is the longest keys are used after they were last
+	// fetched, whatever the key set's max-age, and through an outage of the
+	// key endpoint.
+	MaxKeyCacheTTL = time.Hour
 	// DefaultMinRefreshInterval is the shortest time between two fetches
 	// triggered by unknown key IDs, so that tokens naming random keys cannot
 	// make the verifier hammer the JWKS endpoint.
-	DefaultMinRefreshInterval = time.Minute
-
-	// DefaultPQJWKSURL is the key set that also holds the ML-DSA keys (pq_jwks_uri).
-	DefaultPQJWKSURL = "https://api.id.qeet.in/.well-known/jwks-pq.json"
+	DefaultMinRefreshInterval = 30 * time.Second
 
 	maxTokenBytes = 16 << 10
+	discoveryPath = "/.well-known/openid-configuration"
 	algES256      = "ES256"
 	algMLDSA65    = "ML-DSA-65"
 	algMLDSA87    = "ML-DSA-87"
@@ -84,8 +89,9 @@ var (
 	// ErrMalformed reports a token that is not a well-formed JWS compact JWT.
 	ErrMalformed = fmt.Errorf("%w: malformed", ErrInvalidToken)
 	// ErrUnsupportedAlgorithm reports an alg other than ES256, ML-DSA-65 and
-	// ML-DSA-87, including "none" and HMAC algorithms; an alg other than its
-	// key's; or ML-DSA on a Go release without crypto/mldsa (before 1.27).
+	// ML-DSA-87, including "none" and HMAC algorithms; ML-DSA without
+	// WithPostQuantum; an alg other than its key's; or ML-DSA on a Go release
+	// without crypto/mldsa (before 1.27).
 	ErrUnsupportedAlgorithm = fmt.Errorf("%w: unsupported algorithm", ErrInvalidToken)
 	// ErrUnknownKey reports a kid that is missing or not among the published
 	// keys, even after fetching them again.
@@ -108,11 +114,12 @@ var (
 // Verifier verifies Qeet ID access tokens. It is safe for concurrent use;
 // create one and share it, so that its key cache is shared too.
 type Verifier struct {
-	issuer   string
-	audience string
-	leeway   time.Duration
-	now      func() time.Time
-	keys     *keySet
+	issuer      string
+	audience    string
+	leeway      time.Duration
+	now         func() time.Time
+	postQuantum bool
+	keys        *keySet
 }
 
 // Option configures a Verifier.
@@ -134,17 +141,21 @@ type config struct {
 	minRefresh  time.Duration
 }
 
-// WithJWKSURL sets where the verifier fetches the signing keys (default
-// DefaultJWKSURL), such as the jwks_uri of the discovery document. It must
-// use https, or http on a loopback host.
+// WithJWKSURL sets where the verifier fetches the ES256 signing keys (default
+// DefaultJWKSURL, or with WithPostQuantum the discovery document's jwks_uri).
+// It must use https, or http on a loopback host.
 func WithJWKSURL(u string) Option {
 	return optionFunc(func(c *config) { c.jwksURL = u })
 }
 
-// WithPostQuantum makes the verifier read the key set that holds the ML-DSA
-// keys too (DefaultPQJWKSURL, unless WithJWKSURL names another), so it accepts
-// the tokens of applications signed with ML-DSA-65 or ML-DSA-87 (FIPS 204,
-// RFC 9964) as well as ES256 ones. ML-DSA needs Go 1.27 or later.
+// WithPostQuantum makes the verifier accept the tokens of applications signed
+// with ML-DSA-65 or ML-DSA-87 (FIPS 204, RFC 9964) as well as ES256 ones. It
+// reads the issuer's discovery document ({issuer}/.well-known/openid-configuration),
+// which must name the same issuer, and verifies ML-DSA tokens against the keys
+// at its pq_jwks_uri and ES256 ones against its jwks_uri (or WithJWKSURL).
+// Where Qeet ID has post-quantum tokens off, the document has no pq_jwks_uri
+// and the verifier accepts ES256 tokens alone. The issuer must be an https URL.
+// ML-DSA needs Go 1.27 or later.
 func WithPostQuantum() Option {
 	return optionFunc(func(c *config) { c.postQuantum = true })
 }
@@ -175,11 +186,13 @@ func WithClock(now func() time.Time) Option {
 }
 
 // WithKeyCacheTTL sets how long fetched keys are used before they are fetched
-// again (default DefaultKeyCacheTTL).
+// again. By default that is the key set's Cache-Control max-age, or
+// DefaultKeyCacheTTL without one; a shorter max-age still wins, and the result
+// stays between MinKeyCacheTTL and MaxKeyCacheTTL.
 func WithKeyCacheTTL(d time.Duration) Option {
 	return optionFunc(func(c *config) {
 		if d > 0 {
-			c.cacheTTL = d
+			c.cacheTTL = min(d, MaxKeyCacheTTL)
 		}
 	})
 }
@@ -206,7 +219,6 @@ func NewVerifier(issuer, audience string, opts ...Option) (*Verifier, error) {
 		hc:         &http.Client{Timeout: 10 * time.Second},
 		leeway:     DefaultLeeway,
 		now:        time.Now,
-		cacheTTL:   DefaultKeyCacheTTL,
 		minRefresh: DefaultMinRefreshInterval,
 	}
 	for _, o := range opts {
@@ -214,26 +226,32 @@ func NewVerifier(issuer, audience string, opts ...Option) (*Verifier, error) {
 			o.apply(&cfg)
 		}
 	}
-	if cfg.jwksURL == "" {
-		cfg.jwksURL = DefaultJWKSURL
-		if cfg.postQuantum {
-			cfg.jwksURL = DefaultPQJWKSURL
+	discoveryURL := ""
+	if cfg.postQuantum {
+		if !secureURL(issuer) {
+			return nil, fmt.Errorf("jwt: WithPostQuantum reads the issuer's discovery document, so the issuer %q must be an https URL", issuer)
 		}
+		discoveryURL = strings.TrimSuffix(issuer, "/") + discoveryPath
+	} else if cfg.jwksURL == "" {
+		cfg.jwksURL = DefaultJWKSURL
 	}
-	if err := checkJWKSURL(cfg.jwksURL); err != nil {
-		return nil, err
+	if cfg.jwksURL != "" && !secureURL(cfg.jwksURL) {
+		return nil, fmt.Errorf("jwt: the JWKS URL %q must use https; http is allowed only for a loopback host", cfg.jwksURL)
 	}
 	return &Verifier{
-		issuer:   issuer,
-		audience: audience,
-		leeway:   cfg.leeway,
-		now:      cfg.now,
+		issuer:      issuer,
+		audience:    audience,
+		leeway:      cfg.leeway,
+		now:         cfg.now,
+		postQuantum: cfg.postQuantum,
 		keys: &keySet{
-			url:        cfg.jwksURL,
-			hc:         cfg.hc,
-			now:        cfg.now,
-			ttl:        cfg.cacheTTL,
-			minRefresh: cfg.minRefresh,
+			jwksURL:      cfg.jwksURL,
+			discoveryURL: discoveryURL,
+			issuer:       issuer,
+			hc:           cfg.hc,
+			now:          cfg.now,
+			ttlLimit:     cfg.cacheTTL,
+			minRefresh:   cfg.minRefresh,
 		},
 	}, nil
 }
@@ -260,7 +278,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (*Claims, error) {
 		return nil, err
 	}
 	wantSig, ok := signatureBytes[header.Alg]
-	if !ok {
+	if !ok || (isMLDSA(header.Alg) && !v.postQuantum) {
 		return nil, ErrUnsupportedAlgorithm
 	}
 	if len(header.Crit) > 0 {
@@ -326,22 +344,23 @@ func decodeSegment(seg string, v any) error {
 	return nil
 }
 
-func checkJWKSURL(raw string) error {
+// secureURL reports whether raw is an absolute https URL, or http on a
+// loopback host.
+func secureURL(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return fmt.Errorf("jwt: %q is not an absolute URL", raw)
+		return false
 	}
 	switch u.Scheme {
 	case "https":
-		return nil
+		return true
 	case "http":
 		host := u.Hostname()
 		if host == "localhost" || strings.HasSuffix(host, ".localhost") {
-			return nil
+			return true
 		}
-		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-			return nil
-		}
+		ip := net.ParseIP(host)
+		return ip != nil && ip.IsLoopback()
 	}
-	return fmt.Errorf("jwt: the JWKS URL %q must use https; http is allowed only for a loopback host", raw)
+	return false
 }

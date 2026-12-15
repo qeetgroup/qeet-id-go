@@ -199,7 +199,7 @@ type providerMetadata struct {
 // verifier's issuer (OpenID Connect Discovery 1.0 §4.3).
 func (k *keySet) discover(ctx context.Context) (*providerMetadata, error) {
 	var meta providerMetadata
-	if _, err := k.getJSON(ctx, k.discoveryURL, &meta); err != nil {
+	if _, err := k.getJSON(ctx, k.discoveryURL, &meta, false); err != nil {
 		return nil, err
 	}
 	if meta.Issuer != k.issuer {
@@ -220,7 +220,7 @@ func (k *keySet) fetchSet(ctx context.Context, url string, pq bool) (*publishedK
 	var doc struct {
 		Keys []jwk `json:"keys"`
 	}
-	header, err := k.getJSON(ctx, url, &doc)
+	header, err := k.getJSON(ctx, url, &doc, pq)
 	if err != nil {
 		return nil, err
 	}
@@ -285,14 +285,35 @@ func sameOrigin(a, b string) bool {
 		strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Host, ub.Host)
 }
 
-func (k *keySet) getJSON(ctx context.Context, url string, v any) (http.Header, error) {
+// client is the verifier's HTTP client, refusing a redirect to plain http and,
+// with pinOrigin, one off the first URL's origin.
+func (k *keySet) client(pinOrigin bool) *http.Client {
+	hc := *k.hc
+	next := k.hc.CheckRedirect
+	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		to := req.URL.String()
+		if !secureURL(to) || (pinOrigin && !sameOrigin(to, via[0].URL.String())) {
+			return fmt.Errorf("refused a redirect to %s", req.URL.Redacted())
+		}
+		if next != nil {
+			return next(req, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	return &hc
+}
+
+func (k *keySet) getJSON(ctx context.Context, url string, v any, pinOrigin bool) (http.Header, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", version.UserAgent())
-	resp, err := k.hc.Do(req)
+	resp, err := k.client(pinOrigin).Do(req)
 	if err != nil {
 		return nil, err
 	}

@@ -293,6 +293,25 @@ func TestPQKeySetMustShareTheOriginOfJWKS(t *testing.T) {
 	}
 }
 
+func TestPQKeySetRedirectsStayOnItsOrigin(t *testing.T) {
+	ec, pq := newSigner(t, "ec"), newPQSigner(t, "pq65", algMLDSA65)
+	elsewhere := newIssuerServer(t, true, ec.jwk(), pq.jwk())
+	is := newIssuerServer(t, true, ec.jwk(), pq.jwk())
+	is.redirects[pathPQJWKS] = elsewhere.URL + pathPQJWKS
+	clk := &clock{now: time.Now()}
+	v := newPQTestVerifier(t, is, clk)
+	ctx := context.Background()
+	if _, err := v.Verify(ctx, ec.sign(t, nil, is.claims(clk.Now()))); err != nil {
+		t.Fatalf("ES256: %v", err)
+	}
+	if _, err := v.Verify(ctx, pq.sign(t, nil, is.claims(clk.Now()))); !errors.Is(err, ErrKeysUnavailable) {
+		t.Fatalf("ML-DSA keys redirected off origin: %v, want ErrKeysUnavailable", err)
+	}
+	if n := elsewhere.fetched(pathPQJWKS); n != 0 {
+		t.Errorf("followed the redirect to another origin %d times", n)
+	}
+}
+
 func TestEachKeySetGivesOnlyItsOwnKeys(t *testing.T) {
 	ec, pq := newSigner(t, "ec"), newPQSigner(t, "pq65", algMLDSA65)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -358,7 +358,7 @@ v, err := jwt.NewVerifier(meta.Issuer, "https://api.example.com", jwt.WithPostQu
 ```
 
 The verifier reads the issuer's discovery document (`{issuer}/.well-known/openid-configuration`, which must name the
-same issuer), takes the ML-DSA keys only from its `pq_jwks_uri` (https, on the origin of `jwks_uri`) and the ES256 keys
+same issuer), takes the ML-DSA keys only from its `pq_jwks_uri` (https, on the origin of `jwks_uri`, redirects included) and the ES256 keys
 only from its `jwks_uri`. Where Qeet ID has post-quantum tokens off, there is no `pq_jwks_uri` and the verifier verifies
 ES256 alone. Without `WithPostQuantum`, an ML-DSA token is refused with `ErrUnsupportedAlgorithm`.
 

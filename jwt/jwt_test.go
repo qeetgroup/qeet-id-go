@@ -468,6 +468,7 @@ type issuerServer struct {
 	issuer       string // the discovery document's issuer; default the server's URL
 	pqURL        string // the discovery document's pq_jwks_uri; default the server's
 	cacheControl string // the key sets' Cache-Control
+	redirects    map[string]string
 	down         map[string]bool
 	fetches      map[string]int
 }
@@ -480,7 +481,7 @@ const (
 
 func newIssuerServer(t *testing.T, pqOn bool, keys ...map[string]string) *issuerServer {
 	t.Helper()
-	is := &issuerServer{keys: keys, pqOn: pqOn, cacheControl: "max-age=3600", down: map[string]bool{}, fetches: map[string]int{}}
+	is := &issuerServer{keys: keys, pqOn: pqOn, cacheControl: "max-age=3600", redirects: map[string]string{}, down: map[string]bool{}, fetches: map[string]int{}}
 	is.Server = httptest.NewServer(http.HandlerFunc(is.serve))
 	t.Cleanup(is.Close)
 	return is
@@ -492,6 +493,10 @@ func (is *issuerServer) serve(w http.ResponseWriter, r *http.Request) {
 	is.fetches[r.URL.Path]++
 	if is.down[r.URL.Path] {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if to, ok := is.redirects[r.URL.Path]; ok {
+		http.Redirect(w, r, to, http.StatusFound)
 		return
 	}
 	var body any
@@ -825,5 +830,26 @@ func TestScheduledKeyRotation(t *testing.T) {
 		if err := verify(s); !errors.Is(err, ErrUnknownKey) {
 			t.Errorf("%s key after the refresh: %v, want ErrUnknownKey", name, err)
 		}
+	}
+}
+
+func TestKeySetRedirectsStayOnHTTPS(t *testing.T) {
+	s := newSigner(t, "ec")
+	is := newIssuerServer(t, false, s.jwk())
+	is.redirects[pathJWKS] = "http://keys.example.com/jwks.json"
+	clk := &clock{now: time.Now()}
+	v := newPQTestVerifier(t, is, clk)
+	if _, err := v.Verify(context.Background(), s.sign(t, nil, is.claims(clk.Now()))); !errors.Is(err, ErrKeysUnavailable) {
+		t.Fatalf("jwks_uri redirected to plain http: %v, want ErrKeysUnavailable", err)
+	}
+
+	// A caller's own redirect policy still applies after the verifier's.
+	js := newJWKSServer(t, s)
+	is.redirects[pathJWKS] = js.URL + pathJWKS
+	called := false
+	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { called = true; return nil }}
+	v = newPQTestVerifier(t, is, clk, WithHTTPClient(hc))
+	if _, err := v.Verify(context.Background(), s.sign(t, nil, is.claims(clk.Now()))); err != nil || !called {
+		t.Fatalf("redirect within https/loopback: %v, caller's policy called %v", err, called)
 	}
 }

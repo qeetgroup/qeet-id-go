@@ -14,7 +14,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **ML-DSA tokens (post-quantum).** `jwt.WithPostQuantum()` makes a verifier accept the tokens of applications
   signed with ML-DSA-65 or ML-DSA-87 (FIPS 204, RFC 9964). It reads the issuer's discovery document, which must name
   the same issuer, and takes the ML-DSA keys from its `pq_jwks_uri` (now `ProviderMetadata.PQJWKSURI`), which must
-  share the origin of `jwks_uri`; without `pq_jwks_uri` (post-quantum off) it verifies ES256 alone. Each key verifies
+  share the origin of `jwks_uri`, redirects included (no key fetch follows a redirect to plain http); without `pq_jwks_uri` (post-quantum off) it verifies ES256 alone. Each key verifies
   only its own algorithm. Needs Go 1.27 or later; with Go 1.26 an ML-DSA token is refused with
   `ErrUnsupportedAlgorithm`.
 

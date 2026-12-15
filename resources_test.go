@@ -307,3 +307,84 @@ func TestCursorListsWithSummaries(t *testing.T) {
 		}
 	}
 }
+
+// templateAnswer is a template as the server answers it.
+const templateAnswer = `{"key":"magic_link","name":"Magic link","description":"Signs in with a link.","kind":"link",
+	"content":{"subject":"Sign in to {{organization_name}}","preheader":"Your link","heading":"Sign in","message":"Use the button below.","button_text":"Sign in"},
+	"translations":{"hi":{"subject":"साइन इन करें","heading":"साइन इन","message":"नीचे दिए बटन का उपयोग करें।","button_text":"साइन इन"}},
+	"default_locale":"en","variables":["organization_name","email","ttl"],"custom":true,"delivery_scope":"organization"}`
+
+func TestEmailTemplateUpdateSendsTheEditorShape(t *testing.T) {
+	f := &fakeAPI{answers: []func(*http.Request) *http.Response{answer(200, templateAnswer)}}
+	c := newFakeClient(t, f)
+	tpl, err := c.EmailTemplates.Update(context.Background(), "org-1", "magic_link", UpdateEmailTemplateParams{
+		Content:       EmailLocalizedContent{Subject: "Sign in to {{organization_name}}", Heading: "Sign in", Message: "Use the button below.", ButtonText: "Sign in"},
+		Translations:  map[string]EmailLocalizedContent{"hi": {Subject: "साइन इन करें", Heading: "साइन इन", Message: "नीचे दिए बटन का उपयोग करें।", ButtonText: "साइन इन"}},
+		DefaultLocale: "en",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent struct {
+		Content       map[string]any            `json:"content"`
+		Translations  map[string]map[string]any `json:"translations"`
+		DefaultLocale string                    `json:"default_locale"`
+		Subject       *string                   `json:"subject"`
+		Body          *string                   `json:"body"`
+		Options       any                       `json:"options"`
+	}
+	if err := json.Unmarshal([]byte(f.calls()[0].body), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent.Subject != nil || sent.Body != nil || sent.Options != nil {
+		t.Errorf("sent an old field: %s", f.calls()[0].body)
+	}
+	if sent.Content["heading"] != "Sign in" || sent.Content["button_text"] != "Sign in" || sent.Translations["hi"]["message"] == nil || sent.DefaultLocale != "en" {
+		t.Errorf("body = %s", f.calls()[0].body)
+	}
+	if _, ok := sent.Content["preheader"]; ok {
+		t.Errorf("empty preheader sent: %s", f.calls()[0].body)
+	}
+	if tpl.Kind != EmailTemplateKindLink || tpl.Content.Heading != "Sign in" || tpl.Content.ButtonText != "Sign in" ||
+		tpl.Translations["hi"].Heading != "साइन इन" || tpl.DefaultLocale != "en" || !tpl.Custom ||
+		tpl.DeliveryScope != EmailTemplateDeliveryScopeOrganization || len(tpl.Variables) != 3 {
+		t.Errorf("template = %+v", tpl)
+	}
+}
+
+func TestEmailTemplateListAndPreview(t *testing.T) {
+	f := &fakeAPI{answers: []func(*http.Request) *http.Response{
+		answer(200, `{"items":[`+templateAnswer+`],"capabilities":{"localization":true,"test_email":false}}`),
+		answer(200, `{"subject":"Sign in to Brightleaf","preheader":"Your link","body":"Sign in","html":"<p>Sign in</p>","locale":"en"}`),
+		answer(202, `{"status":"accepted"}`),
+	}}
+	c := newFakeClient(t, f)
+	ctx := context.Background()
+	list, err := c.EmailTemplates.List(ctx, "org-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || list.Items[0].Content.Subject == "" || !list.Capabilities.Localization || list.Capabilities.TestEmail {
+		t.Errorf("list = %+v", list)
+	}
+	draft := &UpdateEmailTemplateParams{Content: EmailLocalizedContent{Subject: "s", Heading: "h", Message: "m", ButtonText: "b"}}
+	p, err := c.EmailTemplates.Preview(ctx, "org-1", "magic_link", PreviewEmailTemplateParams{Locale: "en", Draft: draft})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Preheader != "Your link" || p.HTML == "" || p.Body != "Sign in" {
+		t.Errorf("preview = %+v", p)
+	}
+	res, err := c.EmailTemplates.SendTest(ctx, "org-1", "magic_link", SendTestEmailParams{Draft: *draft})
+	if err != nil || res.Status != TestEmailStatusAccepted {
+		t.Fatalf("send test: %+v %v", res, err)
+	}
+	for i, want := range []string{
+		`{"locale":"en","draft":{"content":{"subject":"s","heading":"h","message":"m","button_text":"b"}}}`,
+		`{"draft":{"content":{"subject":"s","heading":"h","message":"m","button_text":"b"}}}`,
+	} {
+		if got := f.calls()[i+1].body; got != want {
+			t.Errorf("body %d = %s, want %s", i+1, got, want)
+		}
+	}
+}

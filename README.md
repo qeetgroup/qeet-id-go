@@ -173,6 +173,14 @@ rel, err := client.Relationships.Check(ctx, organizationID, qeetid.CheckRelation
 	Object: "document:readme", Relation: "viewer", UserID: userID,
 }, nil)
 
+// Reword an email; Qeet ID adds the link, the expiry and the footer in the organization's brand.
+tpl, err := client.EmailTemplates.Update(ctx, organizationID, "magic_link", qeetid.UpdateEmailTemplateParams{
+	Content: qeetid.EmailLocalizedContent{
+		Subject: "Sign in to {{organization_name}}", Heading: "Sign in", Message: "Use the button below.", ButtonText: "Sign in",
+	},
+	Translations: map[string]qeetid.EmailLocalizedContent{"hi": {Subject: "…", Heading: "…", Message: "…", ButtonText: "…"}},
+})
+
 // Directory sign-in answers with a token pair or a second-factor challenge — never both.
 res, err := client.LDAP.Authenticate(ctx, connectionID, qeetid.LDAPAuthenticateParams{Username: "ada", Password: pw})
 switch r := res.(type) {

@@ -20,6 +20,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Breaking: `EmailTemplates.Update`, `Preview` and `SendTest` take a template in the server's current shape.** The
+  server refuses the old `subject`, `body` and `options` with 400, so updating a template failed.
+  `UpdateEmailTemplateParams` is now `Content` (`EmailLocalizedContent`: `Subject`, `Preheader`, `Heading`,
+  `Message`, `ButtonText`), `Translations` and `DefaultLocale`. `EmailTemplate` carries the same fields plus `Kind`
+  (`code` or `link`) instead of `Subject`, `Body` and `Options`, and `EmailPreview` adds `Preheader`.
+  `EmailTemplateOptions`, `EmailTemplateAlignment` and `EmailTemplatesCapabilities.RichText` are removed, as on the
+  server.
+  To update calling code: put the subject, heading, message and button text in `Content`, and move translations
+  and the default language from `Options` to the top level.
 - **Key caching in `jwt`.** Keys are cached for the key set's `Cache-Control` max-age (`DefaultKeyCacheTTL`, now
   five minutes, without one), kept between `MinKeyCacheTTL` (30 s, also for `no-store`) and `MaxKeyCacheTTL` (one
   hour); keys stop working an hour after they were fetched, also through an outage of the key endpoint.

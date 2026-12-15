@@ -8,6 +8,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Encryption keys.** `EncryptionKeys.Get` reads what protects an organization's stored secrets: the data key's
+  algorithm and strength, where it is kept, when it last changed, and how long backups and deleted organizations are
+  kept (`GET /v1/organizations/{organizationID}/encryption-keys`, `policy.read`; 404 while key management is off).
 - **ML-DSA tokens (post-quantum).** `jwt.WithPostQuantum()` makes a verifier accept the tokens of applications
   signed with ML-DSA-65 or ML-DSA-87 (FIPS 204, RFC 9964). It reads the issuer's discovery document, which must name
   the same issuer, and takes the ML-DSA keys from its `pq_jwks_uri` (now `ProviderMetadata.PQJWKSURI`), which must

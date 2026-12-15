@@ -157,7 +157,7 @@ qeetid.WithTokenSource(qeetid.TokenSourceFunc(func(context.Context) (string, err
 | 🔏 **Sign-in and security** | `AuthPolicy` · `SecurityPolicy` · `IPRules` · `Threats` |
 | 🌐 **Applications and federation** | `OAuth` · `OIDCClients` · `OAuthResources` · `OAuthGrants` · `DeviceAuthorizations` · `SigningKeys` · `ServicePrincipals` · `SocialProviders` · `SAMLConnections` · `SAMLServiceProviders` · `OIDCConnections` · `LDAP` · `Directory` · `SCIM` · `AdminPortalLinks` |
 | 🛠️ **Developer** | `APIKeys` · `Agents` · `Credentials` · `AuthHooks` · `Webhooks` · `Secrets` · `TokenVault` |
-| 📊 **Operations** | `Audit` · `Analytics` · `Compliance` · `Retention` · `GDPR` · `LogSinks` · `RateLimits` · `EmailTemplates` · `EmailDelivery` · `Billing` · `Entitlements` |
+| 📊 **Operations** | `Audit` · `Analytics` · `Compliance` · `Retention` · `EncryptionKeys` · `GDPR` · `LogSinks` · `RateLimits` · `EmailTemplates` · `EmailDelivery` · `Billing` · `Entitlements` |
 
 Each method's documentation names the endpoint it calls. A few of them:
 

@@ -773,3 +773,57 @@ func TestNoStoreStillCachesThirtySeconds(t *testing.T) {
 		t.Fatalf("after 30 s: %v, %d fetches, want 2", err, is.fetched(pathJWKS))
 	}
 }
+
+func TestScheduledKeyRotation(t *testing.T) {
+	a, b, c, stranger := newSigner(t, "kid-a"), newSigner(t, "kid-b"), newSigner(t, "kid-c"), newSigner(t, "kid-x")
+	js := newJWKSServer(t, a)
+	clk := &clock{now: time.Now()}
+	v := newTestVerifier(t, js, clk)
+	ctx := context.Background()
+	verify := func(s *signer) error { _, err := v.Verify(ctx, s.sign(t, nil, accessClaims(clk.Now()))); return err }
+	if err := verify(a); err != nil {
+		t.Fatal(err)
+	}
+
+	// The next key is published days before it signs; a routine refresh picks it up.
+	js.publish(a, b)
+	clk.add(DefaultKeyCacheTTL)
+	if err := verify(a); err != nil || js.fetches.Load() != 2 {
+		t.Fatalf("routine refresh: %v, %d fetches, want 2", err, js.fetches.Load())
+	}
+	clk.add(time.Minute)
+	if err := verify(b); err != nil || js.fetches.Load() != 2 {
+		t.Fatalf("first token of the next key: %v, %d fetches, want 2", err, js.fetches.Load())
+	}
+	if err := verify(a); err != nil {
+		t.Fatalf("the old key, still published: %v", err)
+	}
+
+	// An unknown kid refreshes at most every 30 s.
+	clk.add(DefaultMinRefreshInterval)
+	for range 3 {
+		if err := verify(stranger); !errors.Is(err, ErrUnknownKey) {
+			t.Fatalf("unknown kid: %v", err)
+		}
+		clk.add(DefaultMinRefreshInterval / 3)
+	}
+	if n := js.fetches.Load(); n != 3 {
+		t.Fatalf("unknown kids within 30 s: %d fetches, want 3", n)
+	}
+	_ = verify(stranger) // 30 s after the last fetch
+	if n := js.fetches.Load(); n != 4 {
+		t.Fatalf("unknown kid at 30 s: %d fetches, want 4", n)
+	}
+
+	// Emergency: the server withdraws the key and signs with a new one at once.
+	js.publish(c)
+	clk.add(DefaultMinRefreshInterval)
+	if err := verify(c); err != nil {
+		t.Fatalf("replacement key: %v", err)
+	}
+	for name, s := range map[string]*signer{"withdrawn": b, "retired": a} {
+		if err := verify(s); !errors.Is(err, ErrUnknownKey) {
+			t.Errorf("%s key after the refresh: %v, want ErrUnknownKey", name, err)
+		}
+	}
+}

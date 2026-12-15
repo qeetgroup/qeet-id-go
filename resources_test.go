@@ -307,3 +307,30 @@ func TestCursorListsWithSummaries(t *testing.T) {
 		}
 	}
 }
+
+func TestEncryptionKeysDecode(t *testing.T) {
+	f := &fakeAPI{answers: []func(*http.Request) *http.Response{
+		func(*http.Request) *http.Response {
+			return response(200, `{"algorithm":"AES-256-GCM","strength_bits":256,"custody":"aws_kms","last_rotated_at":null,"rotation_days":365,"backups_kept_days":7,"purge_after_days":30}`)
+		},
+		func(*http.Request) *http.Response {
+			return response(200, `{"algorithm":"AES-256-GCM","strength_bits":256,"custody":"server_setting","last_rotated_at":"2026-12-01T10:00:00Z","rotation_days":365,"backups_kept_days":7,"purge_after_days":30}`)
+		},
+	}}
+	c := newFakeClient(t, f)
+	k, err := c.EncryptionKeys.Get(context.Background(), "org-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.Algorithm != "AES-256-GCM" || k.StrengthBits != 256 || k.Custody != EncryptionKeyCustodyAWSKMS || k.LastRotatedAt != nil ||
+		k.RotationDays != 365 || k.BackupsKeptDays != 7 || k.PurgeAfterDays != 30 {
+		t.Errorf("first = %+v", k)
+	}
+	k, err = c.EncryptionKeys.Get(context.Background(), "org-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.Custody != EncryptionKeyCustodyServerSetting || k.LastRotatedAt == nil || k.LastRotatedAt.Format("2006-01-02") != "2026-12-01" {
+		t.Errorf("second = %+v", k)
+	}
+}

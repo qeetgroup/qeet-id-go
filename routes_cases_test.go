@@ -1098,6 +1098,10 @@ var routeCases = []routeCase{
 	{name: "Compliance.DeleteAudit", method: "DELETE", path: "/v1/organizations/organizationID-1/compliance/audits/auditID-1", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
 		return c.Compliance.DeleteAudit(ctx, "organizationID-1", "auditID-1")
 	}},
+	{name: "EncryptionKeys.Get", method: "GET", path: "/v1/organizations/organizationID-1/encryption-keys", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.EncryptionKeys.Get(ctx, "organizationID-1")
+		return err
+	}},
 	{name: "Retention.Get", method: "GET", path: "/v1/organizations/organizationID-1/retention", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
 		_, err := c.Retention.Get(ctx, "organizationID-1")
 		return err

@@ -75,6 +75,7 @@ type Client struct {
 	Analytics      *AnalyticsService
 	Compliance     *ComplianceService
 	Retention      *RetentionService
+	EncryptionKeys *EncryptionKeysService
 	GDPR           *GDPRService
 	LogSinks       *LogSinksService
 	RateLimits     *RateLimitsService
@@ -201,6 +202,7 @@ func NewClient(opts ...Option) (*Client, error) {
 	c.Analytics = &AnalyticsService{c: c}
 	c.Compliance = &ComplianceService{c: c}
 	c.Retention = &RetentionService{c: c}
+	c.EncryptionKeys = &EncryptionKeysService{c: c}
 	c.GDPR = &GDPRService{c: c}
 	c.LogSinks = &LogSinksService{c: c}
 	c.RateLimits = &RateLimitsService{c: c}

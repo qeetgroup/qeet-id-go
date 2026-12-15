@@ -69,7 +69,7 @@ retried for any method (the server refused before acting); 409 `idempotency.in_p
 a key; **401 and `auth.session_revoked` never**. Do not widen this.
 
 ### 6. Never weaken verification or leak secrets
-`webhook/webhook.go` (HMAC over `timestamp.body`, constant time, tolerance), `jwt/` (ES256 only,
+`webhook/webhook.go` (HMAC over `timestamp.body`, constant time, tolerance), `jwt/` (ES256, or ML-DSA in the key's own algorithm,
 `kid` required, issuer and audience required) and `auth.go` (credentials) are security code.
 Credentials never appear in logs or error text. Keep the base URL https-only outside loopback.
 

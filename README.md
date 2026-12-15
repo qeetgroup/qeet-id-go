@@ -25,7 +25,7 @@
 | 🔁 **Safe retries** | Exponential backoff with jitter, `Retry-After`, idempotency keys; never a retry that could apply a write twice |
 | 📄 **Pagination** | `Page[T]` for one page, `All` iterators (`iter.Seq2`) for every item, `Truncated` on capped lists |
 | 🪝 **Webhooks** | Package `webhook`: constant-time signature checks, replay protection, secret rotation, typed events, a `net/http` handler |
-| 🔑 **Token verification** | Package `jwt`: ES256 access tokens checked locally against the published keys, with middleware |
+| 🔑 **Token verification** | Package `jwt`: ES256 access tokens checked locally against the published keys, with middleware; ML-DSA-65/87 (post-quantum) with `jwt.WithPostQuantum()` |
 | 🤝 **OAuth** | Client credentials, code exchange, refresh, token exchange, device and backchannel flows, introspection, revocation |
 | 🪶 **No dependencies** | The Go standard library only |
 
@@ -157,7 +157,7 @@ qeetid.WithTokenSource(qeetid.TokenSourceFunc(func(context.Context) (string, err
 | 🔏 **Sign-in and security** | `AuthPolicy` · `SecurityPolicy` · `IPRules` · `Threats` |
 | 🌐 **Applications and federation** | `OAuth` · `OIDCClients` · `OAuthResources` · `OAuthGrants` · `DeviceAuthorizations` · `SigningKeys` · `ServicePrincipals` · `SocialProviders` · `SAMLConnections` · `SAMLServiceProviders` · `OIDCConnections` · `LDAP` · `Directory` · `SCIM` · `AdminPortalLinks` |
 | 🛠️ **Developer** | `APIKeys` · `Agents` · `Credentials` · `AuthHooks` · `Webhooks` · `Secrets` · `TokenVault` |
-| 📊 **Operations** | `Audit` · `Analytics` · `Compliance` · `Retention` · `GDPR` · `LogSinks` · `RateLimits` · `EmailTemplates` · `EmailDelivery` · `Billing` · `Entitlements` |
+| 📊 **Operations** | `Audit` · `Analytics` · `Compliance` · `Retention` · `EncryptionKeys` · `GDPR` · `LogSinks` · `RateLimits` · `EmailTemplates` · `EmailDelivery` · `Billing` · `Entitlements` |
 
 Each method's documentation names the endpoint it calls. A few of them:
 
@@ -172,6 +172,14 @@ check, err := client.Permissions.Check(ctx, &qeetid.CheckPermissionParams{
 rel, err := client.Relationships.Check(ctx, organizationID, qeetid.CheckRelationParams{
 	Object: "document:readme", Relation: "viewer", UserID: userID,
 }, nil)
+
+// Reword an email; Qeet ID adds the link, the expiry and the footer in the organization's brand.
+tpl, err := client.EmailTemplates.Update(ctx, organizationID, "magic_link", qeetid.UpdateEmailTemplateParams{
+	Content: qeetid.EmailLocalizedContent{
+		Subject: "Sign in to {{organization_name}}", Heading: "Sign in", Message: "Use the button below.", ButtonText: "Sign in",
+	},
+	Translations: map[string]qeetid.EmailLocalizedContent{"hi": {Subject: "…", Heading: "…", Message: "…", ButtonText: "…"}},
+})
 
 // Directory sign-in answers with a token pair or a second-factor challenge — never both.
 res, err := client.LDAP.Authenticate(ctx, connectionID, qeetid.LDAPAuthenticateParams{Username: "ada", Password: pw})
@@ -337,10 +345,25 @@ mux.Handle("GET /invoices", v.Middleware(jwt.RequireScope("invoices.read")(http.
 
 | | |
 |:--|:--|
-| 🔒 **Strict** | ES256 only, a `kid` that names a published key, `exp` and `nbf` with 30 s leeway, issuer and audience both required |
-| 🔄 **Key rotation** | Keys cached for ten minutes and fetched again when a token names a new `kid` — no restart needed |
-| 🧱 **Resilient** | Unknown key IDs trigger at most one fetch a minute; cached keys keep working through an outage of the key endpoint |
+| 🔒 **Strict** | ES256 (and ML-DSA with `WithPostQuantum`), each key only in its own algorithm, a `kid` that names a published key, `exp` and `nbf` with 30 s leeway, issuer and audience both required |
+| 🔄 **Key rotation** | Keys cached for the key set's `Cache-Control` max-age (five minutes without one, kept between 30 s and an hour) and fetched again when a token names a new `kid` — no restart needed |
+| 🧱 **Resilient** | Unknown key IDs trigger at most one fetch every 30 s; cached keys keep working through an outage of the key endpoint, until an hour after they were fetched |
 | 🌐 **Middleware** | 401 for a missing or invalid token, 403 for a missing scope, 503 when the keys cannot be fetched |
+
+An application can have its tokens signed with ML-DSA-65 or ML-DSA-87 (FIPS 204, RFC 9964) instead of ES256. Their
+keys are published apart, at the discovery document's `pq_jwks_uri`. `WithPostQuantum` verifies both kinds:
+
+```go
+v, err := jwt.NewVerifier(meta.Issuer, "https://api.example.com", jwt.WithPostQuantum())
+```
+
+The verifier reads the issuer's discovery document (`{issuer}/.well-known/openid-configuration`, which must name the
+same issuer), takes the ML-DSA keys only from its `pq_jwks_uri` (https, on the origin of `jwks_uri`, redirects included) and the ES256 keys
+only from its `jwks_uri`. Where Qeet ID has post-quantum tokens off, there is no `pq_jwks_uri` and the verifier verifies
+ES256 alone. Without `WithPostQuantum`, an ML-DSA token is refused with `ErrUnsupportedAlgorithm`.
+
+ML-DSA needs Go 1.27 or later (`crypto/mldsa`); built with Go 1.26, the verifier refuses ML-DSA tokens with
+`ErrUnsupportedAlgorithm` and still verifies ES256 ones. ML-DSA tokens are about 4.4 KB (ML-DSA-65) or 6.2 KB (ML-DSA-87).
 
 Local verification cannot see a session that ended before its token expired. Where revocation must take effect at once,
 handle the `session.revoked` webhook or call `client.OAuth.Introspect`.

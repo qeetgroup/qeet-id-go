@@ -6,6 +6,35 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Encryption keys.** `EncryptionKeys.Get` reads what protects an organization's stored secrets: the data key's
+  algorithm and strength, where it is kept, when it last changed, and how long backups and deleted organizations are
+  kept (`GET /v1/organizations/{organizationID}/encryption-keys`, `policy.read`; 404 while key management is off).
+- **ML-DSA tokens (post-quantum).** `jwt.WithPostQuantum()` makes a verifier accept the tokens of applications
+  signed with ML-DSA-65 or ML-DSA-87 (FIPS 204, RFC 9964). It reads the issuer's discovery document, which must name
+  the same issuer, and takes the ML-DSA keys from its `pq_jwks_uri` (now `ProviderMetadata.PQJWKSURI`), which must
+  share the origin of `jwks_uri`, redirects included (no key fetch follows a redirect to plain http); without `pq_jwks_uri` (post-quantum off) it verifies ES256 alone. Each key verifies
+  only its own algorithm. Needs Go 1.27 or later; with Go 1.26 an ML-DSA token is refused with
+  `ErrUnsupportedAlgorithm`.
+
+### Changed
+
+- **Breaking: `EmailTemplates.Update`, `Preview` and `SendTest` take a template in the server's current shape.** The
+  server refuses the old `subject`, `body` and `options` with 400, so updating a template failed.
+  `UpdateEmailTemplateParams` is now `Content` (`EmailLocalizedContent`: `Subject`, `Preheader`, `Heading`,
+  `Message`, `ButtonText`), `Translations` and `DefaultLocale`. `EmailTemplate` carries the same fields plus `Kind`
+  (`code` or `link`) instead of `Subject`, `Body` and `Options`, and `EmailPreview` adds `Preheader`.
+  `EmailTemplateOptions`, `EmailTemplateAlignment` and `EmailTemplatesCapabilities.RichText` are removed, as on the
+  server.
+  To update calling code: put the subject, heading, message and button text in `Content`, and move translations
+  and the default language from `Options` to the top level.
+- **Key caching in `jwt`.** Keys are cached for the key set's `Cache-Control` max-age (`DefaultKeyCacheTTL`, now
+  five minutes, without one), kept between `MinKeyCacheTTL` (30 s, also for `no-store`) and `MaxKeyCacheTTL` (one
+  hour); keys stop working an hour after they were fetched, also through an outage of the key endpoint.
+  `WithKeyCacheTTL` is capped at an hour. An unknown `kid` refreshes at most every 30 s
+  (`DefaultMinRefreshInterval`, was a minute).
+
 ## [0.2.0] — 2026-11-21
 
 Follows the Qeet ID API as it is now: organization names throughout, and

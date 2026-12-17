@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-17
+
+Follows the Qeet ID API as it is now: organization names throughout, and
+one token endpoint for every OAuth grant. The server accepts neither the old
+paths nor the old names, so code built on 0.1.0 has to move with it.
+Every request the SDK sends was checked against the server's five OpenAPI
+documents (`access`, `identity`, `federation`, `developer`, `operations`).
+
 ### Added
 
 - **Encryption keys.** `EncryptionKeys.Get` reads what protects an organization's stored secrets: the data key's
@@ -17,6 +25,35 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   share the origin of `jwks_uri`, redirects included (no key fetch follows a redirect to plain http); without `pq_jwks_uri` (post-quantum off) it verifies ES256 alone. Each key verifies
   only its own algorithm. Needs Go 1.27 or later; with Go 1.26 an ML-DSA token is refused with
   `ErrUnsupportedAlgorithm`.
+- `Organization.LogoURL`, and `LogoURL` on `CreateOrganizationParams` and
+  `UpdateOrganizationParams`; `OrganizationPlanStarter`.
+- `ListUsersParams`: `AdminsWithoutMFA`, `InGroup`, `IDs` and `Emails` (each
+  sent once per value, up to 200) and `IncludeDeleted`, with `User.DeletedAt`
+  and `UserStatusDeleted`. `UpdateUserParams.AvatarURL`. `UserStats.ByTeam`
+  and `UserStats.ByLocation`.
+- Cursor paging for the audit anomalies, email suppressions, email messages and
+  deleted users lists (`Cursor` parameters), with `Audit.AllAnomalies`,
+  `EmailDelivery.AllSuppressions`, `Users.AllDeleted` and
+  `EmailMessages.NextCursor`.
+- `AuthHook.PreviousSecretExpiresAt`. Auth-hook calls are signed as webhook
+  deliveries are (`X-Qeet-Timestamp`, a `.` and the body, two signatures while a
+  changed secret overlaps): `webhook.Verifier.Verify` checks them, refusing a
+  stale timestamp.
+- `SAMLServiceProviderParams.Status` (`SAMLServiceProviderStatus`).
+- `DirectoryMappings.Truncated` and `IPRules.Truncated`.
+- Audit chain reason codes `audit.chain_checkpoint_gone` and
+  `audit.chain_checkpoint_unsigned`.
+- Error code constants for `APIError.Code`: `CodeBadRequest`,
+  `CodeStepUpRequired`, `CodeMFAEnrollmentRequired`, `CodeAddressNotAllowed`,
+  `CodeOrganizationInactive`, `CodeOrganizationOwnerOnly`,
+  `CodeOrganizationDeletionScheduled`, `CodeOrganizationRegionUnavailable`,
+  `CodeOrganizationRegionReadOnly`, `CodeUpgradeRequired`,
+  `CodeCheckoutRequired`, `CodeGrantExceedsCaller`, `CodeTargetIsOwner`,
+  `CodeTargetOutranksCaller`, `CodeTrustChangeOutranksCaller`,
+  `CodeRelationCheckTooComplex`, `CodeVerificationAttemptsExceeded`,
+  `CodeVerificationCodeSendLimited`, `CodeVerificationDeliveryUnavailable`,
+  `CodeVerificationEmailManaged`, `CodeResourceDomainUnverified`,
+  `CodeResourceReserved` and `CodeTokenVaultProviderInUse`.
 
 ### Changed
 
@@ -34,14 +71,6 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   hour); keys stop working an hour after they were fetched, also through an outage of the key endpoint.
   `WithKeyCacheTTL` is capped at an hour. An unknown `kid` refreshes at most every 30 s
   (`DefaultMinRefreshInterval`, was a minute).
-
-## [0.2.0] — 2026-11-21
-
-Follows the Qeet ID API as it is now: organization names throughout, and
-one token endpoint for every OAuth grant. The server accepts neither the old
-paths nor the old names, so code built on 0.1.0 has to move with it.
-Every request the SDK sends was checked against the server's five OpenAPI
-documents (`access`, `identity`, `federation`, `developer`, `operations`).
 
 ### Breaking changes
 
@@ -102,38 +131,6 @@ documents (`access`, `identity`, `federation`, `developer`, `operations`).
   calling person's address on file.
 - `WebhookDisabledReasonNone` and `AuthHookLastOutcomeNone` are removed: the
   server never sends "None"; a null value reads as "".
-
-### Added
-
-- `Organization.LogoURL`, and `LogoURL` on `CreateOrganizationParams` and
-  `UpdateOrganizationParams`; `OrganizationPlanStarter`.
-- `ListUsersParams`: `AdminsWithoutMFA`, `InGroup`, `IDs` and `Emails` (each
-  sent once per value, up to 200) and `IncludeDeleted`, with `User.DeletedAt`
-  and `UserStatusDeleted`. `UpdateUserParams.AvatarURL`. `UserStats.ByTeam`
-  and `UserStats.ByLocation`.
-- Cursor paging for the audit anomalies, email suppressions, email messages and
-  deleted users lists (`Cursor` parameters), with `Audit.AllAnomalies`,
-  `EmailDelivery.AllSuppressions`, `Users.AllDeleted` and
-  `EmailMessages.NextCursor`.
-- `AuthHook.PreviousSecretExpiresAt`. Auth-hook calls are signed as webhook
-  deliveries are (`X-Qeet-Timestamp`, a `.` and the body, two signatures while a
-  changed secret overlaps): `webhook.Verifier.Verify` checks them, refusing a
-  stale timestamp.
-- `SAMLServiceProviderParams.Status` (`SAMLServiceProviderStatus`).
-- `DirectoryMappings.Truncated` and `IPRules.Truncated`.
-- Audit chain reason codes `audit.chain_checkpoint_gone` and
-  `audit.chain_checkpoint_unsigned`.
-- Error code constants for `APIError.Code`: `CodeBadRequest`,
-  `CodeStepUpRequired`, `CodeMFAEnrollmentRequired`, `CodeAddressNotAllowed`,
-  `CodeOrganizationInactive`, `CodeOrganizationOwnerOnly`,
-  `CodeOrganizationDeletionScheduled`, `CodeOrganizationRegionUnavailable`,
-  `CodeOrganizationRegionReadOnly`, `CodeUpgradeRequired`,
-  `CodeCheckoutRequired`, `CodeGrantExceedsCaller`, `CodeTargetIsOwner`,
-  `CodeTargetOutranksCaller`, `CodeTrustChangeOutranksCaller`,
-  `CodeRelationCheckTooComplex`, `CodeVerificationAttemptsExceeded`,
-  `CodeVerificationCodeSendLimited`, `CodeVerificationDeliveryUnavailable`,
-  `CodeVerificationEmailManaged`, `CodeResourceDomainUnverified`,
-  `CodeResourceReserved` and `CodeTokenVaultProviderInUse`.
 
 ## [0.1.0] — 2026-11-05
 

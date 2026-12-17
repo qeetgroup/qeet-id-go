@@ -110,6 +110,75 @@ func (s *OIDCClientsService) AcknowledgeShadowAI(ctx context.Context, organizati
 	}, nil, opts)
 }
 
+// Approve lets a self-registered application waiting for approval sign people in. A 409
+// oidc.client_not_pending answers one that isn't waiting.
+//
+// API: POST /v1/organizations/{organizationID}/oidc/clients/{id}/approve
+func (s *OIDCClientsService) Approve(ctx context.Context, organizationID, clientID string, opts ...RequestOption) (*OIDCClient, error) {
+	return call[OIDCClient](ctx, s.c, &request{
+		method:   http.MethodPost,
+		path:     "/v1/organizations/{organizationID}/oidc/clients/{clientID}/approve",
+		pathArgs: []string{organizationID, clientID},
+	}, opts)
+}
+
+// SelfRegistrationPolicy returns how the organization takes MCP clients that register themselves.
+//
+// API: GET /v1/organizations/{organizationID}/oidc/dynamic-registration
+func (s *OIDCClientsService) SelfRegistrationPolicy(ctx context.Context, organizationID string, opts ...RequestOption) (*SelfRegistrationPolicy, error) {
+	return call[SelfRegistrationPolicy](ctx, s.c, &request{
+		method:   http.MethodGet,
+		path:     "/v1/organizations/{organizationID}/oidc/dynamic-registration",
+		pathArgs: []string{organizationID},
+	}, opts)
+}
+
+// SetSelfRegistrationPolicy replaces the self-registration policy; what params leave out takes its
+// default. A person's token needs a recent step-up.
+//
+// API: PUT /v1/organizations/{organizationID}/oidc/dynamic-registration
+func (s *OIDCClientsService) SetSelfRegistrationPolicy(ctx context.Context, organizationID string, params SetSelfRegistrationPolicyParams, opts ...RequestOption) (*SelfRegistrationPolicy, error) {
+	return call[SelfRegistrationPolicy](ctx, s.c, &request{
+		method:   http.MethodPut,
+		path:     "/v1/organizations/{organizationID}/oidc/dynamic-registration",
+		pathArgs: []string{organizationID},
+		body:     params,
+	}, opts)
+}
+
+// SelfRegistrationPolicy is how an organization takes MCP clients that register themselves.
+type SelfRegistrationPolicy struct {
+	Enabled bool `json:"enabled"`
+	// The most a self-registered application may ask for.
+	Scopes       []string     `json:"scopes"`
+	ApprovalMode ApprovalMode `json:"approval_mode"`
+	// Host names whose applications are trusted, each with its subdomains.
+	TrustedDomains []string `json:"trusted_domains"`
+	// Nil while it is the default.
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+// SetSelfRegistrationPolicyParams replaces a self-registration policy.
+type SetSelfRegistrationPolicyParams struct {
+	Enabled        bool         `json:"enabled"`
+	Scopes         []string     `json:"scopes,omitempty"`
+	ApprovalMode   ApprovalMode `json:"approval_mode,omitempty"`
+	TrustedDomains []string     `json:"trusted_domains,omitempty"`
+}
+
+// ApprovalMode is a string enumeration used by SelfRegistrationPolicy.ApprovalMode.
+type ApprovalMode string
+
+// Values of ApprovalMode. The server may add values; handle an unknown one gracefully.
+const (
+	// ApprovalOpen adds every self-registered application approved.
+	ApprovalOpen ApprovalMode = "open"
+	// ApprovalRequired adds those from a trusted domain approved, and the others waiting for approval.
+	ApprovalRequired ApprovalMode = "approval"
+	// ApprovalTrustedOnly adds only those from a trusted domain.
+	ApprovalTrustedOnly ApprovalMode = "trusted_only"
+)
+
 // OIDCClient is an application that signs people in with Qeet ID over OpenID Connect.
 type OIDCClient struct {
 	ID             string         `json:"id,omitempty"`
@@ -141,7 +210,29 @@ type OIDCClient struct {
 	// from, which CORS then allows (without credentials): those the application set, else the origins of
 	// its http(s) redirect URIs.
 	WebOrigins []string `json:"web_origins,omitempty"`
+	// How it came: added by an administrator, or self-registered by an MCP client (unverified).
+	Registration OIDCClientRegistration `json:"registration,omitempty"`
+	// The client ID a self-registered application presents; "" for an administrator's.
+	ExternalClientID string `json:"external_client_id,omitempty"`
+	// False for a self-registered application.
+	Verified bool `json:"verified"`
+	// A self-registered application nobody signs in to until an administrator approves it.
+	PendingApproval bool       `json:"pending_approval"`
+	ApprovedAt      *time.Time `json:"approved_at,omitempty"`
+	ApprovedBy      *string    `json:"approved_by,omitempty"`
+	// When someone last started signing in through a self-registered application.
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 }
+
+// OIDCClientRegistration is a string enumeration used by OIDCClient.Registration.
+type OIDCClientRegistration string
+
+// Values of OIDCClientRegistration. The server may add values; handle an unknown one gracefully.
+const (
+	OIDCClientRegistrationAdministrator    OIDCClientRegistration = "administrator"
+	OIDCClientRegistrationDynamic          OIDCClientRegistration = "dynamic"
+	OIDCClientRegistrationMetadataDocument OIDCClientRegistration = "metadata_document"
+)
 
 // OIDCClientType is a string enumeration used by OIDCClient.Type.
 type OIDCClientType string

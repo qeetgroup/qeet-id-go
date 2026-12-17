@@ -8,6 +8,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Webhook events for account rights and consent.** `webhook.UserErased` (an account erased at its owner's
+  request), `webhook.ConsentWithdrawn` (a person withdrew an application's access), and
+  `webhook.ConsentPurposeGranted` and `webhook.ConsentPurposeWithdrawn` (a person answered a consent purpose), as
+  the API now sends them.
 - **Test organizations.** `Organizations.ListTestOrganizations`, `GetTestOrganization`,
   `CreateTestOrganization`, `JoinTestOrganization`, `ResetTestOrganization` and
   `DeleteTestOrganization` (`/v1/organizations/{organizationID}/test-organizations`), with

@@ -47,6 +47,7 @@ const (
 	UserSuspended       EventType = "user.suspended"        // a person's account was suspended
 	UserReactivated     EventType = "user.reactivated"      // a suspended account was reactivated
 	UserDeleted         EventType = "user.deleted"          // a person was deleted
+	UserErased          EventType = "user.erased"           // a person's account was erased at their own request
 	UserPasswordSet     EventType = "user.password_set"     // an administrator set a password, ending the person's sessions
 	UserBulkImported    EventType = "user.bulk_imported"    // a bulk import finished
 	AuthPasswordChanged EventType = "auth.password_changed" // a person changed their own password
@@ -95,6 +96,10 @@ const (
 	CredentialRevoked EventType = "credential.revoked"
 
 	OIDCClientLockedOut EventType = "oidc.client_locked_out"
+
+	ConsentWithdrawn        EventType = "consent.withdrawn"         // a person withdrew an application's access
+	ConsentPurposeGranted   EventType = "consent.purpose_granted"   // a person gave consent to a purpose
+	ConsentPurposeWithdrawn EventType = "consent.purpose_withdrawn" // a person withdrew consent to a purpose
 
 	OrganizationSuspended   EventType = "organization.suspended"
 	OrganizationReactivated EventType = "organization.reactivated"

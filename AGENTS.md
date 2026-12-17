@@ -8,19 +8,19 @@ here and add nothing architectural.
 
 The **server-side Go SDK for Qeet ID**. Module `github.com/qeetgroup/qeet-id-go`, package `qeetid`
 (imported as `qeetid "github.com/qeetgroup/qeet-id-go"`), plus two leaf packages: `webhook`
-(receiving deliveries) and `jwt` (verifying access tokens). Version string 0.1.0, **not yet
-tagged**. Go 1.26+ (the two supported Go releases). **No dependencies outside the standard
+(receiving deliveries) and `jwt` (verifying access tokens). Version string 0.2.0 (v0.1.0 is the
+latest tag). Go 1.26+ (the two supported Go releases). **No dependencies outside the standard
 library** (there is no `go.sum`).
 
 It is a **client of a contract it does not own.** The contract is the five OpenAPI documents in
-`qeet-id-server/api/openapi/` (`auth`, `management`, `federation`, `developer`, `operations`); the
+`qeet-id-server/api/openapi/` (`access`, `identity`, `federation`, `developer`, `operations`); the
 server's handlers under `internal/` decide where the documents are ambiguous. The SDK never adds
 behaviour the API does not have.
 
 ## Context hierarchy
 
 ```text
-qeet-context (L0)  →  qeet-id-context (L1)  →  qeet-id-server (the contract)
+qeet-context (L0)  →  qeet-id-files (L1)  →  qeet-id-server (the contract)
                                             →  qeet-id-go (L2 — this repository)
 ```
 
@@ -69,7 +69,7 @@ retried for any method (the server refused before acting); 409 `idempotency.in_p
 a key; **401 and `auth.session_revoked` never**. Do not widen this.
 
 ### 6. Never weaken verification or leak secrets
-`webhook/webhook.go` (HMAC over `timestamp.body`, constant time, tolerance), `jwt/` (ES256 only,
+`webhook/webhook.go` (HMAC over `timestamp.body`, constant time, tolerance), `jwt/` (ES256, or ML-DSA in the key's own algorithm,
 `kid` required, issuer and audience required) and `auth.go` (credentials) are security code.
 Credentials never appear in logs or error text. Keep the base URL https-only outside loopback.
 

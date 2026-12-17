@@ -58,10 +58,13 @@ constant time, for each configured secret. `ConstructEvent` decodes the envelope
 
 ## JWT package
 
-`Verifier.Verify` checks the header (`alg` ES256, `kid` present, no `crit`), the signature with the
-key named by `kid`, then `exp`/`nbf` with leeway, `iss` and `aud`. `keySet` caches the JWKS for
-`DefaultKeyCacheTTL`, refreshes on an unknown `kid` at most once per `DefaultMinRefreshInterval`,
-shares one fetch between concurrent callers, and keeps serving cached keys when a refresh fails.
+`Verifier.Verify` checks the header (`alg` ES256, or ML-DSA-65/87 with `WithPostQuantum`; `kid`
+present; no `crit`), the signature with the key named by `kid` in that key's own algorithm, then
+`exp`/`nbf` with leeway, `iss` and `aud`. With `WithPostQuantum`, `keySet` reads the issuer's discovery
+document and takes EC keys from `jwks_uri` and AKP keys from `pq_jwks_uri`. It caches each list for its
+`Cache-Control` max-age (`DefaultKeyCacheTTL` without one, between `MinKeyCacheTTL` and `MaxKeyCacheTTL`), refreshes on an
+unknown `kid` at most once per `DefaultMinRefreshInterval`, shares one fetch between concurrent
+callers, and keeps serving cached keys when a refresh fails, up to `MaxKeyCacheTTL` after fetching.
 
 ## Tests
 

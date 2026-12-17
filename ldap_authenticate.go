@@ -65,7 +65,7 @@ type MFAChallenge struct {
 	// MFAToken identifies the challenge when completing it.
 	MFAToken string `json:"mfa_token"`
 	// Methods lists the distinct factor types the person can use, such as
-	// "totp", "recovery_code", "email", "sms", "passkey" or "push".
+	// "totp", "recovery_code", "email", "sms", "whatsapp", "passkey" or "push".
 	Methods []string `json:"methods,omitempty"`
 	// Factors lists the second factors the person can complete the challenge
 	// with. It is empty for an enrollment challenge.
@@ -80,11 +80,11 @@ type MFAChallenge struct {
 
 // LoginFactor is one way to complete an MFAChallenge.
 type LoginFactor struct {
-	// Type is "totp", "recovery_code", "email", "sms", "passkey" or "push".
+	// Type is "totp", "recovery_code", "email", "sms", "whatsapp", "passkey" or "push".
 	Type string `json:"type"`
-	// ID names an email or SMS factor.
+	// ID names an email, SMS or WhatsApp factor.
 	ID string `json:"id,omitempty"`
-	// Destination is an email or SMS factor's masked address or number.
+	// Destination is an email, SMS or WhatsApp factor's masked address or number.
 	Destination string `json:"destination,omitempty"`
 }
 

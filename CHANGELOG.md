@@ -50,6 +50,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Self-registered applications:** `OIDCClients.Approve`, `OIDCClients.SelfRegistrationPolicy` and
   `OIDCClients.SetSelfRegistrationPolicy` (`ApprovalMode`); `OIDCClient` gains `Registration`, `ExternalClientID`,
   `Verified`, `PendingApproval`, `ApprovedAt`, `ApprovedBy` and `LastUsedAt`.
+- **Sign-in by phone.** `AuthPolicy.PhoneSignIn` and `AuthPolicy.UpdatePhoneSignIn` read and replace an
+  organization's sign-in by SMS or WhatsApp: on or off, its channels and countries (`PhoneSignInSettings`).
+- `StartPhoneVerificationParams.Channel` sends the code by `"sms"` or `"whatsapp"`; second-factor types
+  include `"whatsapp"`.
 
 ## [0.2.0] — 2026-12-17
 

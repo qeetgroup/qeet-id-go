@@ -42,6 +42,40 @@ func (s *AuthPolicyService) Usage(ctx context.Context, organizationID string, op
 	}, opts)
 }
 
+// PhoneSignIn returns an organization's sign-in by phone: on or off, its channels and countries.
+//
+// API: GET /v1/organizations/{organizationID}/phone-sign-in
+func (s *AuthPolicyService) PhoneSignIn(ctx context.Context, organizationID string, opts ...RequestOption) (*PhoneSignInSettings, error) {
+	return call[PhoneSignInSettings](ctx, s.c, &request{
+		method:   http.MethodGet,
+		path:     "/v1/organizations/{organizationID}/phone-sign-in",
+		pathArgs: []string{organizationID},
+	}, opts)
+}
+
+// UpdatePhoneSignIn replaces an organization's sign-in by phone settings. Switching it on needs a plan
+// with phone sign-in; switching it off is refused while it is the only way left to sign in.
+//
+// API: PUT /v1/organizations/{organizationID}/phone-sign-in
+func (s *AuthPolicyService) UpdatePhoneSignIn(ctx context.Context, organizationID string, params PhoneSignInSettings, opts ...RequestOption) (*PhoneSignInSettings, error) {
+	return call[PhoneSignInSettings](ctx, s.c, &request{
+		method:   http.MethodPut,
+		path:     "/v1/organizations/{organizationID}/phone-sign-in",
+		pathArgs: []string{organizationID},
+		body:     params,
+	}, opts)
+}
+
+// PhoneSignInSettings is an organization's sign-in by a code sent by SMS or WhatsApp. Off, SMS and "IN"
+// until the organization saves its own.
+type PhoneSignInSettings struct {
+	Enabled  bool `json:"enabled"`
+	SMS      bool `json:"sms"`
+	WhatsApp bool `json:"whatsapp"`
+	// Countries are the ISO 3166-1 alpha-2 codes whose numbers may sign in, stored upper-case and sorted.
+	Countries []string `json:"countries"`
+}
+
 // AuthPolicy is an organization's sign-in policy: the methods people may use, password rules, lockout and
 // remembered devices.
 type AuthPolicy struct {

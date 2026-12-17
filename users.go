@@ -360,7 +360,8 @@ func (s *UsersService) ConfirmEmailVerification(ctx context.Context, userID stri
 	}, opts)
 }
 
-// StartPhoneVerification sends a verification code to the user's phone, or to the number in params.
+// StartPhoneVerification sends a verification code to the user's phone, or to the number in params,
+// by SMS or WhatsApp. A new number replaces the one on file once confirmed.
 //
 // API: POST /v1/users/{id}/verify/phone/start
 func (s *UsersService) StartPhoneVerification(ctx context.Context, userID string, params StartPhoneVerificationParams, opts ...RequestOption) (*Message, error) {
@@ -1224,8 +1225,10 @@ type ConfirmVerificationParams struct {
 
 // StartPhoneVerificationParams is the request body of UsersService.StartPhoneVerification.
 type StartPhoneVerificationParams struct {
-	// Optional; defaults to the user's phone on file.
+	// Optional; defaults to the user's phone on file. A mobile number with its country code.
 	Phone string `json:"phone,omitempty"`
+	// How the code goes: "sms" (the default) or "whatsapp".
+	Channel string `json:"channel,omitempty"`
 }
 
 // ExternalIdentity is a social account linked to a user.

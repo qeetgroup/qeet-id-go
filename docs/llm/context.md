@@ -24,7 +24,7 @@ qeet-id-go (L2)        THIS REPOSITORY
 
 ## Responsibilities
 
-Typed bindings for 48 services (about 330 operations) of the Qeet ID API, credentials (API key,
+Typed bindings for 49 services (about 330 operations) of the Qeet ID API, credentials (API key,
 service principal or AI agent client credentials, any bearer token source), safe retries, idempotency keys,
 pagination, typed errors, webhook verification and access-token verification.
 

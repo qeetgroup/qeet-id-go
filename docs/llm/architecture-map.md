@@ -8,7 +8,7 @@
 | Repository identity | [`qeet-repo.yml`](../../qeet-repo.yml) |
 | Agent instructions | [`AGENTS.md`](../../AGENTS.md) |
 | Package documentation | `doc.go` |
-| **Client, `NewClient`, all 48 services** | `client.go` |
+| **Client, `NewClient`, all 49 services** | `client.go` |
 | Client and request options, defaults | `options.go` |
 | Credentials, `TokenSource`, client credentials cache | `auth.go` |
 | **Request pipeline, retries, logging, idempotency keys** | `transport.go` |
@@ -16,6 +16,7 @@
 | `Page[T]`, the `All` iterator helper | `pagination.go` |
 | `Token` (OAuth token response) | `token.go` |
 | OAuth flows, introspection, discovery | `oauth.go` |
+| Delegation policy and chain explanations | `delegation.go` |
 | LDAP sign-in and its `TokenPair`/`MFAChallenge` result | `ldap_authenticate.go` |
 | User import from another provider's export | `users_import.go` |
 | Group update with "move to top" | `groups_update.go` |

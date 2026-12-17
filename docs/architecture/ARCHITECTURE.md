@@ -16,7 +16,7 @@ Why two leaf packages and no more: [ADR-0004](../design-decisions/ADR-0004-sdk-d
 ```text
 caller
   ↓  qeetid.NewClient(opts...) → *Client          options.go, client.go
-Client.Users, Client.Roles, ... (48 services)      one file per service
+Client.Users, Client.Roles, ... (49 services)      one file per service
   ↓  call[T] / do(ctx, *request, out, opts)        transport.go
      expandPath → credential (auth.go) → send → errorFromResponse (errors.go) → retryPlan
   ↓

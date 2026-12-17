@@ -20,6 +20,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   organization.
 - Error codes `CodePlanLimit`, `CodeOrganizationTestNeedsPerson`, `CodeOrganizationTestNested`
   and `CodeOrganizationTestBilledByParent`.
+- **Delegation chains (RFC 8693).** `jwt.Actor` and `TokenActor` carry `ActorType`, `AgentID` and the nested `Act`;
+  `jwt.Claims.Chain`, `Delegated` and `ActsFor`, and `Introspection.Chain`, list the actors from the first to act for
+  the person to the current one. `Introspection.ExchangeDepth`; `IntrospectParams.Explain` asks for
+  `Introspection.Delegation`, the chain explained hop by hop with each scope removed and why, a `Summary` and `Trace`.
+- **`client.OAuthDelegation`:** `GetPolicy` and `SetPolicy` for the organization's ceilings (chain depth, the scopes a
+  delegated token may hold, and `MayAct`: which actors may act, and whether agents act only for their sponsor), and
+  `Explain` for one delegated token by its jti.
 
 ## [0.2.0] — 2026-12-17
 

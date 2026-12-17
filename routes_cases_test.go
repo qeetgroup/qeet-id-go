@@ -48,6 +48,29 @@ var routeCases = []routeCase{
 		_, err := c.Organizations.CancelDeletion(ctx, "organizationID-1")
 		return err
 	}},
+	{name: "Organizations.ListTestOrganizations", method: "GET", path: "/v1/organizations/organizationID-1/test-organizations", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.Organizations.ListTestOrganizations(ctx, "organizationID-1")
+		return err
+	}},
+	{name: "Organizations.CreateTestOrganization", method: "POST", path: "/v1/organizations/organizationID-1/test-organizations", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.Organizations.CreateTestOrganization(ctx, "organizationID-1", CreateTestOrganizationParams{})
+		return err
+	}},
+	{name: "Organizations.GetTestOrganization", method: "GET", path: "/v1/organizations/organizationID-1/test-organizations/id-1", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.Organizations.GetTestOrganization(ctx, "organizationID-1", "id-1")
+		return err
+	}},
+	{name: "Organizations.DeleteTestOrganization", method: "DELETE", path: "/v1/organizations/organizationID-1/test-organizations/id-1", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		return c.Organizations.DeleteTestOrganization(ctx, "organizationID-1", "id-1")
+	}},
+	{name: "Organizations.JoinTestOrganization", method: "POST", path: "/v1/organizations/organizationID-1/test-organizations/id-1/join", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.Organizations.JoinTestOrganization(ctx, "organizationID-1", "id-1")
+		return err
+	}},
+	{name: "Organizations.ResetTestOrganization", method: "POST", path: "/v1/organizations/organizationID-1/test-organizations/id-1/reset", public: false, idempotent: false, call: func(ctx context.Context, c *Client) error {
+		_, err := c.Organizations.ResetTestOrganization(ctx, "organizationID-1", "id-1")
+		return err
+	}},
 	{name: "Users.Create", method: "POST", path: "/v1/users", public: false, idempotent: true, call: func(ctx context.Context, c *Client) error {
 		_, err := c.Users.Create(ctx, CreateUserParams{})
 		return err

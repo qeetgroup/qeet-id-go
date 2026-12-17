@@ -78,6 +78,89 @@ func (s *OrganizationsService) CancelDeletion(ctx context.Context, organizationI
 	}, opts)
 }
 
+// ListTestOrganizations lists an organization's test organizations, newest first. A test organization is an
+// organization of its own for development or staging: its people, applications and settings are its own, it has
+// its parent's plan, and it isn't billed. Page.Truncated reports a list cut short by the server's cap.
+//
+// API: GET /v1/organizations/{organizationID}/test-organizations
+func (s *OrganizationsService) ListTestOrganizations(ctx context.Context, organizationID string, opts ...RequestOption) (*Page[Organization], error) {
+	return call[Page[Organization]](ctx, s.c, &request{
+		method:   http.MethodGet,
+		path:     "/v1/organizations/{organizationID}/test-organizations",
+		pathArgs: []string{organizationID},
+	}, opts)
+}
+
+// CreateTestOrganization creates a test organization of an organization, with the caller its owner. It takes a
+// person's token (WithTokenSource): an API key or a service is refused with CodeOrganizationTestNeedsPerson. The
+// plan caps how many there are (402 CodePlanLimit, Metadata["resource"] "test_organizations"), and a test
+// organization can't have its own (409 CodeOrganizationTestNested). Its features and limits are its parent's, its
+// billing is refused with CodeOrganizationTestBilledByParent, and it is suspended, reactivated and deleted with its
+// parent. The owner enters it by switching organization; another admin joins it first with JoinTestOrganization.
+//
+// API: POST /v1/organizations/{organizationID}/test-organizations
+func (s *OrganizationsService) CreateTestOrganization(ctx context.Context, organizationID string, params CreateTestOrganizationParams, opts ...RequestOption) (*Organization, error) {
+	return call[Organization](ctx, s.c, &request{
+		method:   http.MethodPost,
+		path:     "/v1/organizations/{organizationID}/test-organizations",
+		pathArgs: []string{organizationID},
+		body:     params,
+	}, opts)
+}
+
+// GetTestOrganization returns one of an organization's test organizations. Any other ID is ErrNotFound.
+//
+// API: GET /v1/organizations/{organizationID}/test-organizations/{id}
+func (s *OrganizationsService) GetTestOrganization(ctx context.Context, organizationID, testOrganizationID string, opts ...RequestOption) (*Organization, error) {
+	return call[Organization](ctx, s.c, &request{
+		method:   http.MethodGet,
+		path:     "/v1/organizations/{organizationID}/test-organizations/{testOrganizationID}",
+		pathArgs: []string{organizationID, testOrganizationID},
+	}, opts)
+}
+
+// DeleteTestOrganization deletes one of an organization's test organizations at once, with no grace period, and
+// ends every session in it. It takes a person's token with a recent step-up (CodeStepUpRequired otherwise). Any
+// other ID is ErrNotFound.
+//
+// API: DELETE /v1/organizations/{organizationID}/test-organizations/{id}
+func (s *OrganizationsService) DeleteTestOrganization(ctx context.Context, organizationID, testOrganizationID string, opts ...RequestOption) error {
+	return s.c.do(ctx, &request{
+		method:   http.MethodDelete,
+		path:     "/v1/organizations/{organizationID}/test-organizations/{testOrganizationID}",
+		pathArgs: []string{organizationID, testOrganizationID},
+	}, nil, opts)
+}
+
+// JoinTestOrganization makes the calling person an admin of one of the organization's test organizations, so they
+// can switch into it. It takes a person's token (CodeOrganizationTestNeedsPerson otherwise). A member already
+// keeps their roles and gets Joined false. Joining takes a seat within the plan's seats (402 CodePlanLimit).
+//
+// API: POST /v1/organizations/{organizationID}/test-organizations/{id}/join
+func (s *OrganizationsService) JoinTestOrganization(ctx context.Context, organizationID, testOrganizationID string, opts ...RequestOption) (*TestOrganizationJoin, error) {
+	return call[TestOrganizationJoin](ctx, s.c, &request{
+		method:   http.MethodPost,
+		path:     "/v1/organizations/{organizationID}/test-organizations/{testOrganizationID}/join",
+		pathArgs: []string{organizationID, testOrganizationID},
+	}, opts)
+}
+
+// ResetTestOrganization empties one of the organization's test organizations, as it was when made, in one
+// transaction. Every session in it ends; its people are erased, except anyone who also belongs to another
+// organization, who only leaves it; its applications, keys, connections, groups, custom roles, domains and settings
+// are deleted. Its ID, name, slug, built-in roles, audit log and the month's active-user count stay, and the caller
+// becomes its owner. It takes a person's token with a recent step-up (CodeOrganizationTestNeedsPerson or
+// CodeStepUpRequired otherwise).
+//
+// API: POST /v1/organizations/{organizationID}/test-organizations/{id}/reset
+func (s *OrganizationsService) ResetTestOrganization(ctx context.Context, organizationID, testOrganizationID string, opts ...RequestOption) (*TestOrganizationReset, error) {
+	return call[TestOrganizationReset](ctx, s.c, &request{
+		method:   http.MethodPost,
+		path:     "/v1/organizations/{organizationID}/test-organizations/{testOrganizationID}/reset",
+		pathArgs: []string{organizationID, testOrganizationID},
+	}, opts)
+}
+
 // ListOrganizationsParams holds the optional query parameters of OrganizationsService.List. A nil
 // *ListOrganizationsParams sends none.
 type ListOrganizationsParams struct {
@@ -135,6 +218,9 @@ type Organization struct {
 	UpdatedAt time.Time      `json:"updated_at,omitzero"`
 	// When a scheduled deletion takes effect; null when none is.
 	DeletionDueAt *time.Time `json:"deletion_due_at,omitempty"`
+	// For a test organization, the organization it belongs to, whose plan it has (read it from Entitlements);
+	// nil for any other organization. A test organization's own Plan stays free: it isn't billed.
+	ParentOrganizationID *string `json:"parent_organization_id,omitempty"`
 	// List-only. Distinct members (rbac.user_roles holders) in this org.
 	MemberCount int `json:"member_count"`
 	// List-only. Members with at least one MFA factor enrolled.
@@ -200,6 +286,43 @@ type UpdateOrganizationParams struct {
 	// The logo, a hosted URL or a small inline data URL, up to 3,000,000 characters; empty removes it.
 	LogoURL  *string        `json:"logo_url,omitempty"`
 	Metadata map[string]any `json:"metadata,omitempty"`
+}
+
+// IsTestOrganization reports whether o is a test organization of another organization.
+func (o *Organization) IsTestOrganization() bool {
+	return o != nil && o.ParentOrganizationID != nil && *o.ParentOrganizationID != ""
+}
+
+// CreateTestOrganizationParams is the request body of OrganizationsService.CreateTestOrganization.
+type CreateTestOrganizationParams struct {
+	// 2 to 64 characters, unique across every organization.
+	Slug string `json:"slug,omitempty"`
+	// 1 to 200 characters.
+	Name string `json:"name,omitempty"`
+}
+
+// TestOrganizationJoin is the result of OrganizationsService.JoinTestOrganization.
+type TestOrganizationJoin struct {
+	Organization Organization `json:"organization,omitzero"`
+	// Joined is true when the caller was added now, false when they were already a member.
+	Joined bool `json:"joined"`
+}
+
+// TestOrganizationReset is the result of OrganizationsService.ResetTestOrganization: the test organization and
+// what the reset removed.
+type TestOrganizationReset struct {
+	Organization Organization                `json:"organization,omitzero"`
+	Reset        TestOrganizationResetCounts `json:"reset,omitzero"`
+}
+
+// TestOrganizationResetCounts counts what a reset removed.
+type TestOrganizationResetCounts struct {
+	// RowsDeleted counts the rows deleted, by table, such as "auth.oidc_clients".
+	RowsDeleted map[string]int `json:"rows_deleted,omitempty"`
+	// AccountsRemoved counts the people erased with their accounts.
+	AccountsRemoved int `json:"accounts_removed"`
+	// AccountsDetached counts the people who also belong to another organization, who only left it.
+	AccountsDetached int `json:"accounts_detached"`
 }
 
 // OrganizationDeletion is the result of OrganizationsService.Delete.

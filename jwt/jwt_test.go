@@ -206,6 +206,39 @@ func TestServiceAndDelegatedTokens(t *testing.T) {
 	}
 }
 
+func TestTestOrganizationClaim(t *testing.T) {
+	s := newSigner(t, "kid-1")
+	js := newJWKSServer(t, s)
+	clk := &clock{now: time.Now()}
+	v := newTestVerifier(t, js, clk)
+
+	c, err := v.Verify(context.Background(), s.sign(t, nil, accessClaims(clk.Now())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.TestOrganization {
+		t.Error("a token without the claim is from a test organization")
+	}
+
+	test := accessClaims(clk.Now())
+	test["test_organization"] = true
+	if c, err = v.Verify(context.Background(), s.sign(t, nil, test)); err != nil {
+		t.Fatal(err)
+	}
+	if !c.TestOrganization || c.OrganizationID != "t-1" {
+		t.Errorf("claims = %+v", c)
+	}
+
+	svc := map[string]any{"iss": testIssuer, "aud": testAudience, "sub": "sp-1", "organization_id": "t-1",
+		"actor_type": "service", "test_organization": true, "exp": clk.Now().Add(time.Minute).Unix()}
+	if c, err = v.Verify(context.Background(), s.sign(t, nil, svc)); err != nil {
+		t.Fatal(err)
+	}
+	if !c.TestOrganization || c.ActorType != "service" {
+		t.Errorf("service claims = %+v", c)
+	}
+}
+
 func TestVerifyRefusals(t *testing.T) {
 	s := newSigner(t, "kid-1")
 	other := newSigner(t, "kid-1") // same kid, different key: a forgery

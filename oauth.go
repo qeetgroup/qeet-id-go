@@ -371,6 +371,9 @@ type Introspection struct {
 	AgentID string
 	// Actor is the delegate named by a token exchange's "act" claim.
 	Actor *TokenActor
+	// TestOrganization reports a token of a test organization; false for any
+	// other organization.
+	TestOrganization bool
 }
 
 // TokenActor is the acting party of a delegated token (RFC 8693 section 4.1).
@@ -383,21 +386,22 @@ type TokenActor struct {
 // may each be a string or a list and exp and iat are Unix seconds.
 func (in *Introspection) UnmarshalJSON(b []byte) error {
 	var raw struct {
-		Active         bool        `json:"active"`
-		TokenType      string      `json:"token_type"`
-		Subject        string      `json:"sub"`
-		Scope          string      `json:"scope"`
-		Issuer         string      `json:"iss"`
-		Audience       stringList  `json:"aud"`
-		ClientID       string      `json:"client_id"`
-		Resource       stringList  `json:"resource"`
-		Exp            json.Number `json:"exp"`
-		Iat            json.Number `json:"iat"`
-		OrganizationID string      `json:"organization_id"`
-		SessionID      string      `json:"sid"`
-		ActorType      string      `json:"actor_type"`
-		AgentID        string      `json:"agent_id"`
-		Actor          *TokenActor `json:"act"`
+		Active           bool        `json:"active"`
+		TokenType        string      `json:"token_type"`
+		Subject          string      `json:"sub"`
+		Scope            string      `json:"scope"`
+		Issuer           string      `json:"iss"`
+		Audience         stringList  `json:"aud"`
+		ClientID         string      `json:"client_id"`
+		Resource         stringList  `json:"resource"`
+		Exp              json.Number `json:"exp"`
+		Iat              json.Number `json:"iat"`
+		OrganizationID   string      `json:"organization_id"`
+		SessionID        string      `json:"sid"`
+		ActorType        string      `json:"actor_type"`
+		AgentID          string      `json:"agent_id"`
+		Actor            *TokenActor `json:"act"`
+		TestOrganization bool        `json:"test_organization"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
@@ -407,6 +411,7 @@ func (in *Introspection) UnmarshalJSON(b []byte) error {
 		Issuer: raw.Issuer, Audience: raw.Audience, ClientID: raw.ClientID, Resource: raw.Resource,
 		ExpiresAt: unixTime(raw.Exp), IssuedAt: unixTime(raw.Iat), OrganizationID: raw.OrganizationID,
 		SessionID: raw.SessionID, ActorType: raw.ActorType, AgentID: raw.AgentID, Actor: raw.Actor,
+		TestOrganization: raw.TestOrganization,
 	}
 	return nil
 }
@@ -471,6 +476,9 @@ type UserInfo struct {
 	Subject string `json:"sub"`
 	// OrganizationID is the person's organization.
 	OrganizationID string `json:"organization_id,omitempty"`
+	// TestOrganization reports a person of a test organization; false for any
+	// other organization.
+	TestOrganization bool `json:"test_organization,omitempty"`
 	// Email and EmailVerified come with the email scope.
 	Email         string `json:"email,omitempty"`
 	EmailVerified bool   `json:"email_verified,omitempty"`

@@ -93,11 +93,22 @@ const (
 	CodeOrganizationRegionUnavailable = "organization.region_unavailable"
 	// CodeOrganizationRegionReadOnly refuses a change of an organization's region.
 	CodeOrganizationRegionReadOnly = "organization.region_read_only"
+	// CodeOrganizationTestNeedsPerson refuses an API key or a service creating, joining or resetting a test
+	// organization: a person does it (HTTP 403).
+	CodeOrganizationTestNeedsPerson = "organization.test_needs_person"
+	// CodeOrganizationTestNested refuses a test organization of a test organization (HTTP 409).
+	CodeOrganizationTestNested = "organization.test_nested"
+	// CodeOrganizationTestBilledByParent refuses a billing change in a test organization, which has its parent's
+	// plan (HTTP 409).
+	CodeOrganizationTestBilledByParent = "organization.test_billed_by_parent"
 	// CodeUpgradeRequired refuses a feature the organization's plan doesn't include (HTTP 402).
 	CodeUpgradeRequired = "billing.upgrade_required"
 	// CodeCheckoutRequired refuses creating an organization on a paid plan, which starts with
 	// checkout (HTTP 402).
 	CodeCheckoutRequired = "billing.checkout_required"
+	// CodePlanLimit refuses going past one of the plan's limits (HTTP 402); APIError.Metadata["resource"] names
+	// it, such as "test_organizations", with "limit" and "required_plan".
+	CodePlanLimit = "billing.plan_limit"
 	// CodeGrantExceedsCaller refuses giving or taking away a role, a permission or a scope the caller
 	// doesn't hold, such as an invitation to a role above the caller's or a secret rotation for an
 	// agent with scopes the caller lacks.

@@ -59,6 +59,7 @@ type credentialSpec struct {
 	apiKey string
 	ts     TokenSource
 	cc     *clientCredentialsConfig
+	wi     *workloadConfig
 }
 
 type clientCredentialsConfig struct {

@@ -31,6 +31,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sending domain (its DNS records with what the last check found, its status, and 30-day bounce and
   complaint rates) and check it now. Setting and removing it need a person's step-up, so an API key
   can't, and they aren't wrapped.
+- **Workload identity federation.** `WithWorkloadIdentity(trustSourceID, identity, scopes...)` authenticates the
+  client as a service principal by swapping the workload's own token for its access token (RFC 8693 token
+  exchange at `POST /v1/oauth/token`), with no stored secret; the token is cached and renewed. Identity token
+  sources: `IdentityTokenFile` (Kubernetes projected tokens, re-read each time), `IdentityTokenEnv` (GitLab CI
+  `id_tokens`), `GitHubActionsIdentityToken`, `GoogleIdentityToken` (metadata server), `AzureManagedIdentityToken`
+  (App Service endpoint or IMDS) and `IdentityTokenFunc` (AWS `sts:GetWebIdentityToken`, or any other). Settings
+  may come from `QEET_ID_TRUST_SOURCE_ID` with `QEET_ID_IDENTITY_TOKEN_FILE` or `QEET_ID_IDENTITY_TOKEN`.
+  `OAuth.ExchangeWorkloadToken` runs one exchange and `NewWorkloadTokenSource` gives the token itself.
+- `WorkloadIdentity`: platform presets, trust sources (create, list, get, update, delete, test a token) and their
+  rules (create, list, get, update, delete).
 
 ## [0.2.0] — 2026-12-17
 

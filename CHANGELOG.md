@@ -54,6 +54,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   organization's sign-in by SMS or WhatsApp: on or off, its channels and countries (`PhoneSignInSettings`).
 - `StartPhoneVerificationParams.Channel` sends the code by `"sms"` or `"whatsapp"`; second-factor types
   include `"whatsapp"`.
+- Dormant-admin and grant-spike alerts: `Audit.PrivilegeAlertSettings` and `Audit.UpdatePrivilegeAlertSettings`
+  (`PrivilegeAlertSettings`, `UpdatePrivilegeAlertSettingsParams`, which sends nil recipient lists as empty), and
+  `Audit.SuspendFromAnomaly`, which suspends the account an anomaly is about and resolves it (`AnomalySuspension`).
+  `AuditAnomaly` gains `Details` and `Resolution`, and the reasons `dormant_admin`, `admin_reactivated` and
+  `grant_spike`.
 
 ## [0.2.0] — 2026-12-17
 

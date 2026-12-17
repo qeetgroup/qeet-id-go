@@ -27,6 +27,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`client.OAuthDelegation`:** `GetPolicy` and `SetPolicy` for the organization's ceilings (chain depth, the scopes a
   delegated token may hold, and `MayAct`: which actors may act, and whether agents act only for their sponsor), and
   `Explain` for one delegated token by its jti.
+- `EmailDelivery.GetSendingDomain` and `EmailDelivery.VerifySendingDomain`: read the organization's
+  sending domain (its DNS records with what the last check found, its status, and 30-day bounce and
+  complaint rates) and check it now. Setting and removing it need a person's step-up, so an API key
+  can't, and they aren't wrapped.
 
 ## [0.2.0] — 2026-12-17
 

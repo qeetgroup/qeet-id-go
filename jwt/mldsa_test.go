@@ -122,6 +122,22 @@ func TestMLDSARefusals(t *testing.T) {
 	}
 }
 
+func TestMLDSAOrganizationCheck(t *testing.T) {
+	pq := newPQSigner(t, "pq65", algMLDSA65)
+	is := newIssuerServer(t, true, newSigner(t, "ec").jwk(), pq.jwk())
+	clk := &clock{now: time.Now()}
+	v := newPQTestVerifier(t, is, clk, WithOrganizations("t-1"))
+	ctx := context.Background()
+	if c, err := v.Verify(ctx, pq.sign(t, nil, is.claims(clk.Now()))); err != nil || c.OrganizationID != "t-1" {
+		t.Fatalf("our ML-DSA token: %+v %v", c, err)
+	}
+	other := is.claims(clk.Now())
+	other["organization_id"] = "t-2"
+	if _, err := v.Verify(ctx, pq.sign(t, nil, other)); !errors.Is(err, ErrOrganizationMismatch) {
+		t.Errorf("another organization's ML-DSA token: %v, want ErrOrganizationMismatch", err)
+	}
+}
+
 func TestMLDSAWithPostQuantumOff(t *testing.T) {
 	ec, pq := newSigner(t, "ec"), newPQSigner(t, "pq65", algMLDSA65)
 	is := newIssuerServer(t, false, ec.jwk(), pq.jwk())

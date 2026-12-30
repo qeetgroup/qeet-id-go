@@ -64,6 +64,21 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `AuditAnomaly` gains `Details` and `Resolution`, and the reasons `dormant_admin`, `admin_reactivated` and
   `grant_spike`.
 
+### Fixed
+
+- The README and doc comments said `session.revoked` reports every session whose `sid` a token names. It reports only
+  Qeet ID's own sign-in API and console sessions (tokens without a `client_id`). An application's token names the
+  hosted sign-in in `sid`, and its end is not reported: ask `OAuth.Introspect`.
+
+### Security
+
+- **`jwt.WithOrganizations`.** Every organization's tokens share one issuer, and tokens requested without a resource
+  (a service principal's always) share one audience, so a verifier checking only the issuer and audience took another
+  organization's token. With `jwt.WithOrganizations(ids...)`, a token whose `organization_id` isn't one of them is
+  refused with the new `jwt.ErrOrganizationMismatch` (401 from the middleware). No ID, or an empty one, fails
+  `NewVerifier`. `examples/resource-server` now requires `QEETID_ORGANIZATION_ID`, and the README and examples
+  pass it.
+
 ## [0.2.0] — 2026-12-17
 
 Follows the Qeet ID API as it is now: organization names throughout, and

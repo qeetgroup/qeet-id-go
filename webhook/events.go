@@ -130,15 +130,18 @@ type GroupMemberData struct {
 	Source string `json:"source,omitempty"`
 }
 
-// SessionRevokedData is the data of SessionRevoked: a session ended before its
-// tokens expired. An application that verifies access tokens offline should
-// stop accepting the session's tokens on receipt.
+// SessionRevokedData is the data of SessionRevoked: a session of Qeet ID's own
+// sign-in API or console ended before its tokens expired. An application that
+// verifies those tokens offline should stop accepting the session's tokens on
+// receipt. An application's sign-ins (tokens with a client_id) are not
+// reported; ask OAuthService.Introspect (root package) about those.
 type SessionRevokedData struct {
 	// EventID identifies this revocation signal.
 	EventID string `json:"event_id"`
 	// UserID is the person whose session ended.
 	UserID string `json:"user_id"`
-	// SessionID is the session that ended; it is the sid claim of its tokens.
+	// SessionID is the session that ended; it is the sid claim of its tokens,
+	// which carry no client_id.
 	SessionID string `json:"session_id"`
 	// OrganizationID is the session's organization; empty for a session without one.
 	OrganizationID string `json:"organization_id,omitempty"`

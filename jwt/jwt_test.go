@@ -330,6 +330,66 @@ func TestVerifyRefusals(t *testing.T) {
 	}
 }
 
+// TestOrganizationCheck checks WithOrganizations refuses another organization's tokens, which share the issuer.
+func TestOrganizationCheck(t *testing.T) {
+	s := newSigner(t, "kid-1")
+	js := newJWKSServer(t, s)
+	clk := &clock{now: time.Now()}
+	ctx := context.Background()
+	in := func(organization any) string {
+		c := accessClaims(clk.Now())
+		c["organization_id"] = organization
+		if organization == nil {
+			delete(c, "organization_id")
+		}
+		return s.sign(t, nil, c)
+	}
+	accepts := func(v *Verifier, organization string) {
+		t.Helper()
+		if c, err := v.Verify(ctx, in(organization)); err != nil || c.OrganizationID != organization {
+			t.Errorf("token of %s: %+v %v", organization, c, err)
+		}
+	}
+	refuses := func(v *Verifier, name, token string) {
+		t.Helper()
+		if _, err := v.Verify(ctx, token); !errors.Is(err, ErrOrganizationMismatch) || !errors.Is(err, ErrInvalidToken) {
+			t.Errorf("%s: %v, want ErrOrganizationMismatch", name, err)
+		}
+	}
+
+	ours := newTestVerifier(t, js, clk, WithOrganizations("t-1"))
+	accepts(ours, "t-1")
+	refuses(ours, "another organization", in("t-2"))
+	refuses(ours, "no organization", in(nil))
+	refuses(ours, "empty organization", in(""))
+	svc := map[string]any{"iss": testIssuer, "aud": testAudience, "sub": "sp-9", "organization_id": "t-2",
+		"scope": "invoices.read", "actor_type": "service", "exp": clk.Now().Add(time.Minute).Unix()}
+	refuses(ours, "another organization's service token", s.sign(t, nil, svc))
+	if _, err := ours.Verify(ctx, in([]string{"t-1"})); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("organization as a list: %v, want ErrInvalidToken", err)
+	}
+
+	several := newTestVerifier(t, js, clk, WithOrganizations("t-1", "t-2"))
+	accepts(several, "t-1")
+	accepts(several, "t-2")
+	refuses(several, "an organization not listed", in("t-3"))
+
+	replaced := newTestVerifier(t, js, clk, WithOrganizations("t-1"), WithOrganizations("t-2"))
+	accepts(replaced, "t-2")
+	refuses(replaced, "the replaced organization", in("t-1"))
+
+	// Without WithOrganizations every organization passes.
+	accepts(newTestVerifier(t, js, clk), "t-2")
+
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/invoices", nil)
+	r.Header.Set("Authorization", "Bearer "+in("t-2"))
+	ours.Middleware(http.NotFoundHandler()).ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Header().Get("WWW-Authenticate"), "invalid_token") {
+		t.Errorf("middleware, another organization: %d %q", w.Code, w.Header().Get("WWW-Authenticate"))
+	}
+}
+
 func TestLeeway(t *testing.T) {
 	s := newSigner(t, "kid-1")
 	js := newJWKSServer(t, s)
@@ -451,6 +511,15 @@ func TestNewVerifierChecks(t *testing.T) {
 	}
 	if _, err := NewVerifier(testIssuer, testAudience); err != nil {
 		t.Errorf("defaults refused: %v", err)
+	}
+	for name, opt := range map[string]Option{
+		"no organization":    WithOrganizations(),
+		"empty organization": WithOrganizations(""),
+		"one of them empty":  WithOrganizations("t-1", ""),
+	} {
+		if _, err := NewVerifier(testIssuer, testAudience, WithOrganizations("t-1"), opt); err == nil {
+			t.Errorf("WithOrganizations, %s: accepted", name)
+		}
 	}
 }
 

@@ -28,8 +28,10 @@ type Claims struct {
 	UserID string
 	// OrganizationID is the organization the token is scoped to.
 	OrganizationID string
-	// SessionID is the session the token belongs to (the sid claim). It is the
-	// SessionID of a session.revoked webhook event.
+	// SessionID is the session the token belongs to (the sid claim). For a
+	// Qeet ID session token (no ClientID) it is the SessionID of a
+	// session.revoked webhook event; an application's token names the hosted
+	// sign-in, whose end that event does not report.
 	SessionID string
 	// Scope lists the granted scopes, separated by spaces.
 	Scope string

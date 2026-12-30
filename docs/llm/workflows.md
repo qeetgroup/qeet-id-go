@@ -62,7 +62,7 @@ No services are needed: tests answer requests in process. There is no `.env`.
 ## Change webhook or token verification
 
 **Security review required.** `webhook/webhook.go`, `jwt/`. Never relax: constant-time comparison,
-timestamp tolerance, ES256 only, `kid` required, issuer and audience required. When the server's
+timestamp tolerance, ES256 only, `kid` required, issuer and audience required, the `WithOrganizations` check. When the server's
 signing changes, record new fixtures from its signing code into `webhook/testdata/`.
 
 ## Update dependencies and tools

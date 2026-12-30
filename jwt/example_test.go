@@ -9,11 +9,13 @@ import (
 	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"time"
 
 	"github.com/qeetgroup/qeet-id-go/jwt"
@@ -25,7 +27,9 @@ func ExampleVerifier_Middleware() {
 	jwks, sign := fakeQeetID()
 	defer jwks.Close()
 
+	// Every organization's tokens share the issuer: accept only your own.
 	v, err := jwt.NewVerifier("qeet-id", "https://api.example.com",
+		jwt.WithOrganizations("t-1"),
 		jwt.WithJWKSURL(jwks.URL+"/.well-known/jwks.json"))
 	if err != nil {
 		log.Fatal(err)
@@ -35,16 +39,20 @@ func ExampleVerifier_Middleware() {
 		fmt.Fprintf(w, "invoices of organization %s for %s", claims.OrganizationID, claims.UserID)
 	})))
 
-	req := httptest.NewRequest(http.MethodGet, "/invoices", nil)
-	req.Header.Set("Authorization", "Bearer "+sign(map[string]any{
-		"iss": "qeet-id", "aud": "https://api.example.com", "sub": "u-1", "user_id": "u-1",
-		"organization_id": "t-1", "sid": "s-1", "scope": "openid invoices.read",
-		"exp": time.Now().Add(5 * time.Minute).Unix(),
-	}))
-	w := httptest.NewRecorder()
-	api.ServeHTTP(w, req)
-	fmt.Println(w.Code, w.Body.String())
-	// Output: 200 invoices of organization t-1 for u-1
+	for _, organization := range []string{"t-1", "t-2"} {
+		req := httptest.NewRequest(http.MethodGet, "/invoices", nil)
+		req.Header.Set("Authorization", "Bearer "+sign(map[string]any{
+			"iss": "qeet-id", "aud": "https://api.example.com", "sub": "u-1", "user_id": "u-1",
+			"organization_id": organization, "sid": "s-1", "scope": "openid invoices.read",
+			"exp": time.Now().Add(5 * time.Minute).Unix(),
+		}))
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, req)
+		fmt.Println(w.Code, strings.TrimSpace(w.Body.String()))
+	}
+	// Output:
+	// 200 invoices of organization t-1 for u-1
+	// 401 invalid token
 }
 
 func ExampleVerifier_Verify() {
@@ -52,15 +60,22 @@ func ExampleVerifier_Verify() {
 	defer jwks.Close()
 
 	v, err := jwt.NewVerifier("qeet-id", "https://api.example.com",
+		jwt.WithOrganizations("t-1"),
 		jwt.WithJWKSURL(jwks.URL+"/.well-known/jwks.json"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	expired := sign(map[string]any{"iss": "qeet-id", "aud": "https://api.example.com", "sub": "u-1",
-		"exp": time.Now().Add(-time.Hour).Unix()})
+		"organization_id": "t-1", "exp": time.Now().Add(-time.Hour).Unix()})
 	_, err = v.Verify(context.Background(), expired)
 	fmt.Println(err)
-	// Output: jwt: invalid token: expired
+	theirs := sign(map[string]any{"iss": "qeet-id", "aud": "https://api.example.com", "sub": "u-9",
+		"organization_id": "t-2", "exp": time.Now().Add(5 * time.Minute).Unix()})
+	_, err = v.Verify(context.Background(), theirs)
+	fmt.Println(errors.Is(err, jwt.ErrOrganizationMismatch), err)
+	// Output:
+	// jwt: invalid token: expired
+	// true jwt: invalid token: organization mismatch
 }
 
 // fakeQeetID publishes one ES256 key as a JWKS and returns a function that

@@ -6,10 +6,10 @@
 // that chose it (see WithPostQuantum), and names the key in the kid header.
 // A Verifier fetches the public keys from the JWKS endpoint, caches them,
 // fetches them again when a token names a key it has not seen (a key
-// rotation), and checks the signature, the expiry, the issuer and the
-// audience:
+// rotation), and checks the signature, the expiry, the issuer, the audience
+// and, with WithOrganizations, the organization:
 //
-//	v, err := jwt.NewVerifier(issuer, audience)
+//	v, err := jwt.NewVerifier(issuer, audience, jwt.WithOrganizations(organizationID))
 //	if err != nil {
 //		log.Fatal(err)
 //	}
@@ -23,11 +23,15 @@
 // The issuer is the iss value of Qeet ID's tokens; read it from the discovery
 // document (OAuthService.Discover in the root package). The audience is the
 // API's own audience, or the resource indicator the token was requested for.
+// Every organization's tokens share the issuer, and tokens requested without a
+// resource share one audience, so pass WithOrganizations with your
+// organization's ID: without it, another organization's token is accepted.
 //
 // Local verification cannot see a session that ended before its token
 // expired. Access tokens are short-lived; where revocation must take effect at
-// once, subscribe to the session.revoked webhook event or ask
-// OAuthService.Introspect.
+// once, ask OAuthService.Introspect. The session.revoked webhook event reports
+// only Qeet ID's own sessions (tokens without a client_id), not an
+// application's sign-ins.
 package jwt
 
 import (
@@ -43,6 +47,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -107,6 +112,10 @@ var (
 	// ErrAudienceMismatch reports an aud that does not include the verifier's
 	// audience.
 	ErrAudienceMismatch = fmt.Errorf("%w: audience mismatch", ErrInvalidToken)
+	// ErrOrganizationMismatch reports an organization_id that is not one of
+	// those given with WithOrganizations: a token issued in another
+	// organization.
+	ErrOrganizationMismatch = fmt.Errorf("%w: organization mismatch", ErrInvalidToken)
 	// ErrKeysUnavailable reports that the signing keys could not be fetched.
 	ErrKeysUnavailable = errors.New("jwt: signing keys unavailable")
 )
@@ -114,12 +123,13 @@ var (
 // Verifier verifies Qeet ID access tokens. It is safe for concurrent use;
 // create one and share it, so that its key cache is shared too.
 type Verifier struct {
-	issuer      string
-	audience    string
-	leeway      time.Duration
-	now         func() time.Time
-	postQuantum bool
-	keys        *keySet
+	issuer        string
+	audience      string
+	organizations []string // nil: any organization
+	leeway        time.Duration
+	now           func() time.Time
+	postQuantum   bool
+	keys          *keySet
 }
 
 // Option configures a Verifier.
@@ -132,13 +142,14 @@ type optionFunc func(*config)
 func (f optionFunc) apply(c *config) { f(c) }
 
 type config struct {
-	jwksURL     string
-	postQuantum bool
-	hc          *http.Client
-	leeway      time.Duration
-	now         func() time.Time
-	cacheTTL    time.Duration
-	minRefresh  time.Duration
+	jwksURL       string
+	postQuantum   bool
+	organizations []string
+	hc            *http.Client
+	leeway        time.Duration
+	now           func() time.Time
+	cacheTTL      time.Duration
+	minRefresh    time.Duration
 }
 
 // WithJWKSURL sets where the verifier fetches the ES256 signing keys (default
@@ -158,6 +169,17 @@ func WithJWKSURL(u string) Option {
 // ML-DSA needs Go 1.27 or later.
 func WithPostQuantum() Option {
 	return optionFunc(func(c *config) { c.postQuantum = true })
+}
+
+// WithOrganizations makes the verifier accept only tokens issued in one of
+// ids (the organization_id claim): your organization's ID, or the IDs of the
+// organizations your API serves. Any other is refused with
+// ErrOrganizationMismatch. Every organization's tokens share one issuer, and
+// tokens requested without a resource share one audience, so without this
+// option another organization's token is accepted. A later WithOrganizations
+// replaces an earlier one; with no ID, or an empty one, NewVerifier fails.
+func WithOrganizations(ids ...string) Option {
+	return optionFunc(func(c *config) { c.organizations = append([]string{}, ids...) })
 }
 
 // WithHTTPClient sets the HTTP client used to fetch the signing keys. The
@@ -209,7 +231,9 @@ func WithMinRefreshInterval(d time.Duration) Option {
 
 // NewVerifier returns a Verifier that accepts tokens whose iss equals issuer
 // and whose aud includes audience. Both are required: checking them is what
-// stops a token issued for another purpose from being accepted here.
+// stops a token issued for another purpose from being accepted here. Pass
+// WithOrganizations too: every organization's tokens share the issuer, so it
+// is what stops another organization's token.
 // NewVerifier makes no network calls; keys are fetched on first use.
 func NewVerifier(issuer, audience string, opts ...Option) (*Verifier, error) {
 	if issuer == "" || audience == "" {
@@ -226,6 +250,9 @@ func NewVerifier(issuer, audience string, opts ...Option) (*Verifier, error) {
 			o.apply(&cfg)
 		}
 	}
+	if cfg.organizations != nil && (len(cfg.organizations) == 0 || slices.Contains(cfg.organizations, "")) {
+		return nil, errors.New("jwt: WithOrganizations needs your organization's ID, or several, none of them empty")
+	}
 	discoveryURL := ""
 	if cfg.postQuantum {
 		if !secureURL(issuer) {
@@ -239,11 +266,12 @@ func NewVerifier(issuer, audience string, opts ...Option) (*Verifier, error) {
 		return nil, fmt.Errorf("jwt: the JWKS URL %q must use https; http is allowed only for a loopback host", cfg.jwksURL)
 	}
 	return &Verifier{
-		issuer:      issuer,
-		audience:    audience,
-		leeway:      cfg.leeway,
-		now:         cfg.now,
-		postQuantum: cfg.postQuantum,
+		issuer:        issuer,
+		audience:      audience,
+		organizations: cfg.organizations,
+		leeway:        cfg.leeway,
+		now:           cfg.now,
+		postQuantum:   cfg.postQuantum,
 		keys: &keySet{
 			jwksURL:      cfg.jwksURL,
 			discoveryURL: discoveryURL,
@@ -317,6 +345,8 @@ func (v *Verifier) Verify(ctx context.Context, token string) (*Claims, error) {
 		return nil, ErrIssuerMismatch
 	case !claims.HasAudience(v.audience):
 		return nil, ErrAudienceMismatch
+	case v.organizations != nil && !slices.Contains(v.organizations, claims.OrganizationID):
+		return nil, ErrOrganizationMismatch
 	}
 	return claims, nil
 }

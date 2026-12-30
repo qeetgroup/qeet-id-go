@@ -1,7 +1,13 @@
 // Command resource-server protects an HTTP API with Qeet ID access tokens,
 // verified locally against Qeet ID's published signing keys.
 //
-//	QEETID_AUDIENCE=https://api.example.com go run ./examples/resource-server
+// QEETID_AUDIENCE is the API's resource identifier, registered in your
+// organization (client.OAuthResources), which your applications pass as
+// Resource when they get their tokens. QEETID_ORGANIZATION_ID is your
+// organization's ID: every organization's tokens share one issuer, so the
+// verifier accepts only yours.
+//
+//	QEETID_ORGANIZATION_ID=... QEETID_AUDIENCE=https://api.example.com go run ./examples/resource-server
 package main
 
 import (
@@ -30,7 +36,9 @@ func main() {
 		log.Fatal(err)
 	}
 
-	v, err := jwt.NewVerifier(meta.Issuer, os.Getenv("QEETID_AUDIENCE"), jwt.WithJWKSURL(meta.JWKSURI))
+	v, err := jwt.NewVerifier(meta.Issuer, os.Getenv("QEETID_AUDIENCE"),
+		jwt.WithOrganizations(os.Getenv("QEETID_ORGANIZATION_ID")),
+		jwt.WithJWKSURL(meta.JWKSURI))
 	if err != nil {
 		log.Fatal(err)
 	}

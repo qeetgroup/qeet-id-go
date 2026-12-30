@@ -25,7 +25,7 @@
 | 🔁 **Safe retries** | Exponential backoff with jitter, `Retry-After`, idempotency keys; never a retry that could apply a write twice |
 | 📄 **Pagination** | `Page[T]` for one page, `All` iterators (`iter.Seq2`) for every item, `Truncated` on capped lists |
 | 🪝 **Webhooks** | Package `webhook`: constant-time signature checks, replay protection, secret rotation, typed events, a `net/http` handler |
-| 🔑 **Token verification** | Package `jwt`: ES256 access tokens checked locally against the published keys, with middleware; ML-DSA-65/87 (post-quantum) with `jwt.WithPostQuantum()` |
+| 🔑 **Token verification** | Package `jwt`: ES256 access tokens checked locally against the published keys, with an organization check and middleware; ML-DSA-65/87 (post-quantum) with `jwt.WithPostQuantum()` |
 | 🤝 **OAuth** | Client credentials, code exchange, refresh, token exchange, device and backchannel flows, introspection, revocation |
 | 🪶 **No dependencies** | The Go standard library only |
 
@@ -363,7 +363,7 @@ http.Handle("POST /webhooks/qeet-id", v.Handler(func(ctx context.Context, e *web
 		if err := e.DecodeData(&d); err != nil {
 			return err
 		}
-		// stop accepting tokens whose sid is d.SessionID
+		// stop accepting Qeet ID session tokens (no client_id) whose sid is d.SessionID
 	}
 	return nil // 204 — return an error to answer 500, and Qeet ID retries later
 }))
@@ -390,6 +390,12 @@ if errors.Is(err, webhook.ErrInvalidDelivery) {
 
 Deliveries are at least once and in no guaranteed order: deduplicate on `Event.ID`.
 
+`session.revoked` reports the sessions of Qeet ID's own sign-in API and console. Their access tokens carry no
+`client_id`, and their `sid` is the event's `SessionID`. It does not report an application's sign-ins: an
+application's token (`client_id` set) names the hosted sign-in in `sid`, and no `session.revoked` is sent when that
+ends, whether the person signs out, signs out everywhere or an administrator signs them out. To notice that before
+the token expires, ask `client.OAuth.Introspect`, which reports such a token inactive.
+
 Qeet ID signs its calls to your **authentication hooks** the same way, with the hook's secret, and sends two signatures
 for 24 hours after the secret changes. Check a hook call with `Verify` against the raw body before you read it:
 
@@ -409,7 +415,9 @@ Package [`jwt`](jwt) verifies Qeet ID access tokens in your own API, with no cal
 import "github.com/qeetgroup/qeet-id-go/jwt"
 
 meta, err := client.OAuth.Discover(ctx) // the issuer and the key set's address
-v, err := jwt.NewVerifier(meta.Issuer, "https://api.example.com", jwt.WithJWKSURL(meta.JWKSURI))
+v, err := jwt.NewVerifier(meta.Issuer, "https://api.example.com",
+	jwt.WithOrganizations(os.Getenv("QEETID_ORGANIZATION_ID")), // your organization's ID
+	jwt.WithJWKSURL(meta.JWKSURI))
 
 mux.Handle("GET /invoices", v.Middleware(jwt.RequireScope("invoices.read")(http.HandlerFunc(
 	func(w http.ResponseWriter, r *http.Request) {
@@ -420,16 +428,28 @@ mux.Handle("GET /invoices", v.Middleware(jwt.RequireScope("invoices.read")(http.
 
 | | |
 |:--|:--|
-| 🔒 **Strict** | ES256 (and ML-DSA with `WithPostQuantum`), each key only in its own algorithm, a `kid` that names a published key, `exp` and `nbf` with 30 s leeway, issuer and audience both required |
+| 🔒 **Strict** | ES256 (and ML-DSA with `WithPostQuantum`), each key only in its own algorithm, a `kid` that names a published key, `exp` and `nbf` with 30 s leeway, issuer and audience both required, and the organization with `WithOrganizations` |
 | 🔄 **Key rotation** | Keys cached for the key set's `Cache-Control` max-age (five minutes without one, kept between 30 s and an hour) and fetched again when a token names a new `kid` — no restart needed |
 | 🧱 **Resilient** | Unknown key IDs trigger at most one fetch every 30 s; cached keys keep working through an outage of the key endpoint, until an hour after they were fetched |
 | 🌐 **Middleware** | 401 for a missing or invalid token, 403 for a missing scope, 503 when the keys cannot be fetched |
+
+**Pass `WithOrganizations`.** Every Qeet ID organization's tokens come from the same issuer, and a token requested
+without a resource, such as a service principal's, has the same audience (`qeet-id`) in every organization. Issuer
+and audience alone let another organization's token in, with the scopes its own owner gave it. With
+`WithOrganizations`, a token whose `organization_id` is not yours is refused with `jwt.ErrOrganizationMismatch` (401
+from the middleware). An API that serves several organizations passes each of their IDs.
+
+The audience is your API's own: register its URL as a resource (`client.OAuthResources.Create`), and have your
+applications ask for tokens for it, with `resource` on the authorization request or `Resource` on `ExchangeCode`,
+`RefreshToken` or `ExchangeToken`. A token for one resource is refused by every other API, Qeet ID's own included.
+Client credentials take no resource, so an API that accepts service principals' tokens verifies the audience
+`qeet-id`, and `WithOrganizations` is then what keeps other organizations out.
 
 An application can have its tokens signed with ML-DSA-65 or ML-DSA-87 (FIPS 204, RFC 9964) instead of ES256. Their
 keys are published apart, at the discovery document's `pq_jwks_uri`. `WithPostQuantum` verifies both kinds:
 
 ```go
-v, err := jwt.NewVerifier(meta.Issuer, "https://api.example.com", jwt.WithPostQuantum())
+v, err := jwt.NewVerifier(meta.Issuer, "https://api.example.com", jwt.WithOrganizations(organizationID), jwt.WithPostQuantum())
 ```
 
 The verifier reads the issuer's discovery document (`{issuer}/.well-known/openid-configuration`, which must name the
@@ -441,7 +461,8 @@ ML-DSA needs Go 1.27 or later (`crypto/mldsa`); built with Go 1.26, the verifier
 `ErrUnsupportedAlgorithm` and still verifies ES256 ones. ML-DSA tokens are about 4.4 KB (ML-DSA-65) or 6.2 KB (ML-DSA-87).
 
 Local verification cannot see a session that ended before its token expired. Where revocation must take effect at once,
-handle the `session.revoked` webhook or call `client.OAuth.Introspect`.
+call `client.OAuth.Introspect`; for Qeet ID's own session tokens (no `client_id`), the `session.revoked` webhook also
+tells you (see [Webhooks](#-webhooks)).
 
 ### 🛰️ MCP servers
 
@@ -450,7 +471,7 @@ authorization, revision 2025-11-25). `jwt.ProtectedResource` does both:
 
 ```go
 mcp := jwt.ProtectedResource{Resource: "https://mcp.example.com", AuthorizationServer: meta.Issuer, ScopesSupported: []string{"files:read"}}
-v, err := jwt.NewVerifier(meta.Issuer, mcp.Resource, jwt.WithJWKSURL(meta.JWKSURI))
+v, err := jwt.NewVerifier(meta.Issuer, mcp.Resource, jwt.WithOrganizations(organizationID), jwt.WithJWKSURL(meta.JWKSURI))
 
 mux.Handle("GET /.well-known/oauth-protected-resource", mcp.MetadataHandler())
 mux.Handle("POST /mcp", mcp.Middleware(v, "files:read")(mcpHandler)) // WWW-Authenticate: Bearer …, resource_metadata="…"
